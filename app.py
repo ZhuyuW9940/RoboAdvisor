@@ -11,6 +11,7 @@ Architecture (v3 — simplified):
 from __future__ import annotations
 
 import re
+import threading
 import traceback
 
 import gradio as gr
@@ -373,8 +374,27 @@ def handle_generate(
 
     yield _gen_loading(profile_summary)
 
-    print("[handle_generate] Running pipeline...")
-    client_profile, adapted, err = _run_pipeline(profile_summary)
+    # Run the blocking crew.kickoff() call in a background thread so the
+    # generator can keep yielding heartbeats.  Without this, the generator
+    # stalls between Yield 1 and Yield 2 for several minutes, which lets
+    # Gradio's WebSocket heartbeat time out and the browser freeze.
+    _result: dict = {}
+    _done = threading.Event()
+
+    def _worker():
+        cp, ad, e = _run_pipeline(profile_summary)
+        _result.update(client_profile=cp, adapted=ad, err=e)
+        _done.set()
+
+    threading.Thread(target=_worker, daemon=True).start()
+    print("[handle_generate] Pipeline thread started, yielding heartbeats...")
+
+    while not _done.wait(timeout=5.0):
+        yield _gen_loading(profile_summary, "Analyzing your profile… please wait ⏳")
+
+    client_profile = _result.get("client_profile")
+    adapted        = _result.get("adapted")
+    err            = _result.get("err", "")
     print(f"[handle_generate] Pipeline done. Error: {bool(err)}")
 
     if err:
@@ -425,8 +445,29 @@ def handle_retry(
         gr.update(value=""),
     )
 
-    print("[handle_retry] Running pipeline...")
-    client_profile, adapted, err = _run_pipeline(profile_summary)
+    # Same threading pattern as handle_generate
+    _result: dict = {}
+    _done = threading.Event()
+
+    def _worker():
+        cp, ad, e = _run_pipeline(profile_summary)
+        _result.update(client_profile=cp, adapted=ad, err=e)
+        _done.set()
+
+    threading.Thread(target=_worker, daemon=True).start()
+    print("[handle_retry] Pipeline thread started, yielding heartbeats...")
+
+    while not _done.wait(timeout=5.0):
+        yield (
+            gr.update(value=_loading_html()),
+            gr.update(visible=False),
+            None,
+            gr.update(value=""),
+        )
+
+    client_profile = _result.get("client_profile")
+    adapted        = _result.get("adapted")
+    err            = _result.get("err", "")
     print(f"[handle_retry] Pipeline done. Error: {bool(err)}")
 
     if err:
