@@ -1,0 +1,306 @@
+import numpy as np
+import pandas as pd
+
+TRADING_DAYS = 252 # 设定一年中的交易日数量
+
+# -----------------------------
+# 1) Data -> returns matrix
+# -----------------------------
+def build_returns_matrix(path: str, min_coverage: float = 0.8) -> pd.DataFrame:
+    """
+    Load WRDS/CRSP-style CSV or parquet and return a clean returns matrix:
+      index = date, columns = tickers, values = daily returns.
+
+    min_coverage: keep a date if at least this fraction of tickers have returns.
+    """
+    if path.endswith(".parquet"):
+        df = pd.read_parquet(path)
+    else:
+        df = pd.read_csv(path)
+
+    df["date"] = pd.to_datetime(df["date"])
+
+    # If present, make prices positive (CRSP sometimes stores PRC as negative)
+    if "PRC" in df.columns:
+        df["PRC"] = df["PRC"].abs()
+
+    # Pivot to returns matrix
+    returns = df.pivot(index="date", columns="TICKER", values="RET")
+
+    # Keep rows with sufficient coverage; fill remaining gaps with 0 for simplicity
+    min_non_na = max(1, int(min_coverage * returns.shape[1]))
+    returns = returns.dropna(thresh=min_non_na).fillna(0.0)
+
+    return returns
+
+# -----------------------------
+# Helpers: portfolio stats + optimizer
+# -----------------------------
+def portfolio_stats(weights: np.ndarray, mu: np.ndarray, cov: np.ndarray, rf_annual: float = 0.02):
+    """Return (expected_return, volatility, sharpe) using annualized inputs."""
+    ret = float(weights @ mu)
+    vol = float(np.sqrt(weights @ cov @ weights))
+    sharpe = (ret - rf_annual) / vol if vol > 0 else np.nan
+    return ret, vol, sharpe
+
+def mean_variance_weights(mu: np.ndarray, cov: np.ndarray, risk_aversion: float = 3.0, ridge: float = 1e-6):
+    """
+    Unconstrained mean-variance solution (up to scaling):
+      w = (1/risk_aversion) * inv(cov) @ mu
+    ridge stabilizes inversion.
+    """
+    cov2 = cov + ridge * np.eye(cov.shape[0])
+    return (1.0 / risk_aversion) * np.linalg.solve(cov2, mu)
+
+def long_only_normalize(w: np.ndarray) -> np.ndarray:
+    """Project to long-only and normalize to sum to 1."""
+    w = np.clip(w, 0.0, None)
+    s = w.sum()
+    return w / s if s > 0 else np.ones_like(w) / len(w)
+
+def apply_cap(w: np.ndarray, cap: float = 0.20, iters: int = 50) -> np.ndarray:
+    """Iteratively cap weights and renormalize."""
+    w2 = w.copy()
+    for _ in range(iters):
+        w2 = np.clip(w2, 0.0, cap)
+        s = w2.sum()
+        if s <= 0:
+            return np.ones_like(w2) / len(w2)
+        w2 = w2 / s
+    return w2
+
+# -----------------------------
+# 2) returns -> optimized portfolio
+# -----------------------------
+def optimize_portfolio(
+    returns: pd.DataFrame,
+    risk_aversion: float = 3.0,
+    cap: float = 0.20,
+    mu_cap_low: float = -0.05,
+    mu_cap_high: float = 0.08,
+    ridge: float = 1e-6,
+    rf_annual: float = 0.02,
+):
+    """
+    Build annualized mu/cov, regularize expected returns, compute constrained portfolio weights.
+    Returns:
+      weights_series (pd.Series),
+      stats_dict (ret/vol/sharpe),
+      moments_dict (mu_annual_adj/cov_annual)
+    """
+    mu_daily = returns.mean()
+    cov_daily = returns.cov()
+
+    mu_annual = mu_daily * TRADING_DAYS
+    cov_annual = cov_daily * TRADING_DAYS
+
+    # Regularize mean (avoid extreme sample means)
+    mu_annual_adj = mu_annual.clip(lower=mu_cap_low, upper=mu_cap_high)
+
+    # Unconstrained -> long-only -> cap
+    w_raw = mean_variance_weights(mu_annual_adj.values, cov_annual.values, risk_aversion=risk_aversion, ridge=ridge)
+    w_lo = long_only_normalize(w_raw)
+    w_cap = apply_cap(w_lo, cap=cap)
+
+    ret, vol, sharpe = portfolio_stats(w_cap, mu_annual_adj.values, cov_annual.values, rf_annual=rf_annual)
+
+    weights = pd.Series(w_cap, index=returns.columns).sort_values(ascending=False)
+    stats = {"ret": ret, "vol": vol, "sharpe": sharpe}
+    moments = {"mu_annual_adj": mu_annual_adj, "cov_annual": cov_annual}
+    return weights, stats, moments
+
+
+# -----------------------------
+# 3) Goal simulation (bootstrap)
+# -----------------------------
+def mc_goal_prob_bootstrap(
+    returns: pd.DataFrame,
+    weights: np.ndarray,
+    W0: float = 50000,
+    monthly: float = 800,
+    years: int = 25,
+    goal: float = 1500000,
+    sims: int = 5000,
+    seed: int = 0,
+):
+    """
+    Bootstrap daily portfolio returns to simulate annual wealth.
+    Each simulated year samples TRADING_DAYS daily returns with replacement.
+    """
+    rng = np.random.default_rng(seed)
+
+    port_daily = returns.values @ weights
+    port_daily = port_daily[~np.isnan(port_daily)]
+    if len(port_daily) == 0:
+        return 0.0, np.full(sims, W0, dtype=float)
+
+    W = np.full(sims, W0, dtype=float)
+    for _ in range(years):
+        idx = rng.integers(0, len(port_daily), size=(sims, TRADING_DAYS))
+        yearly = (1.0 + port_daily[idx]).prod(axis=1) - 1.0
+        W = (W + 12.0 * monthly) * (1.0 + yearly)
+
+    prob = float((W >= goal).mean())
+    return prob, W
+
+
+# -----------------------------
+# 4) Portfolio -> scenarios + goal simulation
+# -----------------------------
+def run_goal_and_scenarios(
+    returns: pd.DataFrame,
+    weights: pd.Series,
+    goal_amount: float = 1500000,
+    horizon_years: int = 25,
+    initial_wealth: float = 50000,
+    monthly_contribution: float = 800,
+    sims: int = 5000,
+    seed: int = 0,
+    shock: float = -0.20,
+):
+    """
+    Runs:
+      - baseline bootstrap goal probability + terminal wealth distribution
+      - scenarios:
+          * market_drop_20pct: shock applied to initial wealth (simple proxy)
+          * delay_5_years: horizon_years + 5
+          * monthly_minus_200 / monthly_plus_200
+    Returns dict ready for the Summary Agent.
+    """
+    w = weights.values
+
+    # Baseline
+    prob, terminal_wealth = mc_goal_prob_bootstrap(
+        returns,
+        w,
+        W0=initial_wealth,
+        monthly=monthly_contribution,
+        years=horizon_years,
+        goal=goal_amount,
+        sims=sims,
+        seed=seed,
+    )
+
+    p5, p50, p95 = np.percentile(terminal_wealth, [5, 50, 95]).tolist()
+
+    # Scenario: delay retirement by 5 years (save/invest 5 more years)
+    prob_delay, _ = mc_goal_prob_bootstrap(
+        returns,
+        w,
+        W0=initial_wealth,
+        monthly=monthly_contribution,
+        years=horizon_years + 5,
+        goal=goal_amount,
+        sims=sims,
+        seed=seed + 1,
+    )
+
+    # Scenario: contribution down/up
+    prob_down, _ = mc_goal_prob_bootstrap(
+        returns,
+        w,
+        W0=initial_wealth,
+        monthly=max(monthly_contribution - 200, 0),
+        years=horizon_years,
+        goal=goal_amount,
+        sims=sims,
+        seed=seed + 2,
+    )
+
+    prob_up, _ = mc_goal_prob_bootstrap(
+        returns,
+        w,
+        W0=initial_wealth,
+        monthly=monthly_contribution + 200,
+        years=horizon_years,
+        goal=goal_amount,
+        sims=sims,
+        seed=seed + 3,
+    )
+
+    # Scenario: market drop (simple proxy: shock initial wealth)
+    prob_shock, _ = mc_goal_prob_bootstrap(
+        returns,
+        w,
+        W0=initial_wealth * (1.0 + shock),
+        monthly=monthly_contribution,
+        years=horizon_years,
+        goal=goal_amount,
+        sims=sims,
+        seed=seed + 4,
+    )
+
+    return {
+        "goal_probability": prob,
+        "terminal_wealth": terminal_wealth,
+        "terminal_wealth_percentiles": {"p5": p5, "p50": p50, "p95": p95},
+        "scenario_probabilities": {
+            "market_drop_20pct": prob_shock,
+            "delay_5_years": prob_delay,
+            "monthly_minus_200": prob_down,
+            "monthly_plus_200": prob_up,
+        },
+    }
+
+# -----------------------------
+# 5) Efficient frontier — multiple portfolios
+# -----------------------------
+def compute_frontier_portfolios(
+    returns: pd.DataFrame,
+    portfolio_configs: list[dict],
+    goal_amount: float = 1_500_000,
+    horizon_years: int = 25,
+    initial_wealth: float = 50_000,
+    monthly_contribution: float = 800,
+) -> list[dict]:
+    """
+    Compute optimization results for multiple points on the efficient frontier.
+
+    Each entry in portfolio_configs must have:
+        label (str)         – human-readable name, e.g. "Conservative"
+        risk_aversion (float) – lambda parameter
+        cap (float)         – per-asset max weight
+
+    Returns a list of result dicts (one per config), each containing:
+        label, risk_aversion, cap, weights (pd.Series), stats (dict),
+        goal_probability (float), terminal_wealth_percentiles (dict),
+        scenario_probabilities (dict)
+    """
+    results = []
+    for i, config in enumerate(portfolio_configs):
+        weights, stats, _ = optimize_portfolio(
+            returns,
+            risk_aversion=config["risk_aversion"],
+            cap=config["cap"],
+        )
+        goal_sim = run_goal_and_scenarios(
+            returns,
+            weights,
+            goal_amount=goal_amount,
+            horizon_years=horizon_years,
+            initial_wealth=initial_wealth,
+            monthly_contribution=monthly_contribution,
+            seed=i * 10,          # distinct seed per config for independent paths
+        )
+        results.append({
+            "label":                       config["label"],
+            "risk_aversion":               config["risk_aversion"],
+            "cap":                         config["cap"],
+            "weights":                     weights,
+            "stats":                       stats,
+            "goal_probability":            goal_sim["goal_probability"],
+            "terminal_wealth_percentiles": goal_sim["terminal_wealth_percentiles"],
+            "scenario_probabilities":      goal_sim["scenario_probabilities"],
+        })
+    return results
+
+
+# -----------------------------
+# Smoke test (optional)
+# -----------------------------
+if __name__ == "__main__":
+    r = build_returns_matrix("data/sp100_daily.csv")
+    w, stats, _ = optimize_portfolio(r)
+    out = run_goal_and_scenarios(r, w)
+    print(stats)
+    print(out["goal_probability"])

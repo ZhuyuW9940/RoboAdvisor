@@ -1,0 +1,6 @@
+crewai
+python-dotenv
+numpy
+pandas
+gradio
+plotly
