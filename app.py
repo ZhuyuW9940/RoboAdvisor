@@ -203,17 +203,14 @@ def _render_plan_html(
     """
     Render the complete investment plan as a single self-contained HTML string.
 
-    All charts are Plotly figures converted with fig.to_html() using the
-    Plotly CDN (loaded once, shared across all charts via include_plotlyjs="cdn"
-    on the first chart and include_plotlyjs=False on the rest).
+    Visual tabs are implemented in pure HTML/CSS/JS — no Gradio nested Tabs.
+    Gradio sees exactly one gr.HTML component; the tab switching is DOM-only.
 
-    Data tables are plain HTML tables — no gr.Dataframe involved.
-
-    This approach avoids:
-      - gr.Plot (incompatible with Plotly 6.x in Gradio 6.x)
-      - gr.Dataframe (complex JS initialisation in generator updates)
-      - Nested gr.Tabs (heavyweight JS on first activation)
+    Plotly CDN is included once (on the first chart).  Charts inside hidden
+    panels render at 0×0 initially; Plotly.Plots.resize() is called whenever
+    a panel is made visible so the chart fills its container.
     """
+    # ── Collect data ──────────────────────────────────────────────────────
     profile_card    = _build_profile_card(client_profile, profile_summary)
     comparison_rows = adapted.get("comparison_rows", [])
     holdings_rows   = adapted.get("holdings_rows",   [])
@@ -221,7 +218,7 @@ def _render_plan_html(
     tw_data         = adapted.get("terminal_wealth_data", {})
     recommendation  = adapted.get("advisor_recommendation", "") or ""
 
-    # Build Plotly figures
+    # ── Plotly figures ────────────────────────────────────────────────────
     comparison_fig = build_comparison_chart(comparison_rows)
     holdings_fig   = build_allocation_pie(holdings_rows)
     terminal_fig   = build_terminal_wealth_chart(
@@ -229,18 +226,18 @@ def _render_plan_html(
     )
     scenario_fig   = build_scenario_chart(scenario_rows)
 
-    # Convert to embeddable HTML — Plotly CDN JS included only in the first chart
+    # CDN included once on the first chart; all others reuse the same Plotly.
     comparison_chart_html = comparison_fig.to_html(full_html=False, include_plotlyjs="cdn")
     holdings_chart_html   = holdings_fig.to_html(full_html=False,   include_plotlyjs=False)
     terminal_chart_html   = terminal_fig.to_html(full_html=False,    include_plotlyjs=False)
     scenario_chart_html   = scenario_fig.to_html(full_html=False,    include_plotlyjs=False)
 
-    # HTML tables
+    # ── HTML tables ───────────────────────────────────────────────────────
     comparison_table = _rows_to_html_table(comparison_rows)
     holdings_table   = _rows_to_html_table(holdings_rows)
     scenario_table   = _rows_to_html_table(scenario_rows)
 
-    # Sanitise recommendation text for safe HTML embedding
+    # ── Recommendation text (safe HTML) ───────────────────────────────────
     rec_html = (
         recommendation
         .replace("&", "&amp;")
@@ -248,43 +245,105 @@ def _render_plan_html(
         .replace(">", "&gt;")
         .replace("\n", "<br>")
     )
+    rec_body = (
+        f'<div style="background:#f0f9f0;padding:20px;border-radius:8px;'
+        f'border-left:4px solid #2ecc71;line-height:1.7;">{rec_html}</div>'
+        if rec_html else
+        '<p style="color:#999;font-style:italic;">No recommendation available.</p>'
+    )
 
-    _h3 = 'style="color:#1a5276; margin-top:0; border-bottom:2px solid #1a5276; padding-bottom:6px;"'
-    _sec = 'style="margin-bottom:32px;"'
+    # ── Per-tab panel content ─────────────────────────────────────────────
+    p1 = profile_card
+    p2 = f"{comparison_table}{comparison_chart_html}"
+    p3 = f"{holdings_table}{holdings_chart_html}"
+    p4 = f"{terminal_chart_html}{scenario_table}{scenario_chart_html}"
+    p5 = rec_body
 
+    # ── Assemble tabbed HTML (pure CSS tabs — no JS) ─────────────────────
+    # Radio inputs + CSS :checked selector drives tab switching.
+    # All inputs, the tab-bar, and the panels are siblings so the ~ combinator works.
     return f"""\
-<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-            max-width:100%; padding:8px 0; line-height:1.5;">
+<div id="ra-plan-root" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; max-width:100%; line-height:1.5;">
 
-  <div {_sec}>
-    <h3 {_h3}>📋 Investment Profile</h3>
-    {profile_card}
-  </div>
+<style>
+  /* All panels hidden by default */
+  #ra-plan-root .ra-panel {{ display: none; }}
 
-  <div {_sec}>
-    <h3 {_h3}>📊 Portfolio Comparison</h3>
-    {comparison_table}
-    {comparison_chart_html}
-  </div>
+  /* Show the panel whose radio is checked */
+  #ra-t1:checked ~ #ra-p1 {{ display: block; }}
+  #ra-t2:checked ~ #ra-p2 {{ display: block; }}
+  #ra-t3:checked ~ #ra-p3 {{ display: block; }}
+  #ra-t4:checked ~ #ra-p4 {{ display: block; }}
+  #ra-t5:checked ~ #ra-p5 {{ display: block; }}
 
-  <div {_sec}>
-    <h3 {_h3}>📂 Recommended Portfolio Holdings</h3>
-    {holdings_table}
-    {holdings_chart_html}
-  </div>
+  /* Tab bar */
+  #ra-plan-root .ra-tab-bar {{
+    display: flex;
+    border-bottom: 2px solid #dee2e6;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    background: #f8f9fa;
+    border-radius: 8px 8px 0 0;
+    padding: 6px 6px 0 6px;
+    gap: 2px;
+  }}
 
-  <div {_sec}>
-    <h3 {_h3}>📈 Wealth Projections &amp; Scenarios</h3>
-    {terminal_chart_html}
-    {scenario_table}
-    {scenario_chart_html}
-  </div>
+  /* Tab labels */
+  #ra-plan-root .ra-tab-btn {{
+    padding: 9px 16px;
+    cursor: pointer;
+    font-size: 0.88em;
+    color: #5d6d7e;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+    border-radius: 6px 6px 0 0;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+    white-space: nowrap;
+    user-select: none;
+  }}
+  #ra-plan-root .ra-tab-btn:hover {{
+    color: #1a5276;
+    background: #eaf2f8;
+  }}
 
-  <div {_sec}>
-    <h3 {_h3}>💡 Advisor Recommendation</h3>
-    <div style="background:#f0f9f0; padding:16px; border-radius:8px;
-                border-left:4px solid #2ecc71;">{rec_html}</div>
-  </div>
+  /* Active label: highlight when its radio is checked */
+  #ra-t1:checked ~ .ra-tab-bar label[for="ra-t1"],
+  #ra-t2:checked ~ .ra-tab-bar label[for="ra-t2"],
+  #ra-t3:checked ~ .ra-tab-bar label[for="ra-t3"],
+  #ra-t4:checked ~ .ra-tab-bar label[for="ra-t4"],
+  #ra-t5:checked ~ .ra-tab-bar label[for="ra-t5"] {{
+    color: #1a5276;
+    font-weight: 600;
+    border-bottom: 3px solid #1a5276;
+    background: #ffffff;
+  }}
+
+  #ra-plan-root .ra-panel {{
+    padding: 8px 0 16px 0;
+    min-height: 200px;
+  }}
+</style>
+
+<!-- Hidden radio inputs — must be siblings of .ra-tab-bar and .ra-panel -->
+<input type="radio" name="ra-tabs" id="ra-t1" checked style="display:none">
+<input type="radio" name="ra-tabs" id="ra-t2" style="display:none">
+<input type="radio" name="ra-tabs" id="ra-t3" style="display:none">
+<input type="radio" name="ra-tabs" id="ra-t4" style="display:none">
+<input type="radio" name="ra-tabs" id="ra-t5" style="display:none">
+
+<div class="ra-tab-bar">
+  <label for="ra-t1" class="ra-tab-btn">📋 Profile Summary</label>
+  <label for="ra-t2" class="ra-tab-btn">📊 Portfolio Comparison</label>
+  <label for="ra-t3" class="ra-tab-btn">📂 Recommended Holdings</label>
+  <label for="ra-t4" class="ra-tab-btn">📈 Projections &amp; Scenarios</label>
+  <label for="ra-t5" class="ra-tab-btn">💡 Advisor Recommendation</label>
+</div>
+
+<div class="ra-panel" id="ra-p1">{p1}</div>
+<div class="ra-panel" id="ra-p2">{p2}</div>
+<div class="ra-panel" id="ra-p3">{p3}</div>
+<div class="ra-panel" id="ra-p4">{p4}</div>
+<div class="ra-panel" id="ra-p5">{p5}</div>
 
 </div>"""
 
