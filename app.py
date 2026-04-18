@@ -168,31 +168,422 @@ def _initial_slot_status() -> dict:
 # ── Plan rendering helpers ────────────────────────────────────────────────────
 
 def _rows_to_html_table(rows: list[dict]) -> str:
-    """Convert list-of-dicts to a styled HTML table string."""
+    """Convert list-of-dicts to a styled HTML table string (uses ra-table CSS class).
+    Even rows (1-indexed) get an inline background so the stripe is reliable."""
     if not rows:
         return '<p style="color:#999; font-style:italic;">No data available.</p>'
     headers = list(rows[0].keys())
-    th_cells = "".join(
-        f'<th style="padding:8px 12px; border:1px solid #dee2e6; background:#f0f4f8; '
-        f'color:#1a5276; font-weight:600; text-align:left; white-space:nowrap;">{h}</th>'
-        for h in headers
-    )
+    th_cells = "".join(f"<th>{h}</th>" for h in headers)
     body_rows = ""
     for i, row in enumerate(rows):
-        bg = "#ffffff" if i % 2 == 0 else "#f8f9fa"
-        cells = "".join(
-            f'<td style="padding:8px 12px; border:1px solid #dee2e6; background:{bg};">'
-            f'{row.get(h, "")}</td>'
-            for h in headers
-        )
-        body_rows += f"<tr>{cells}</tr>"
+        stripe = ' style="background:#f8f9fa"' if i % 2 == 1 else ""
+        cells  = "".join(f"<td>{row.get(h, '')}</td>" for h in headers)
+        body_rows += f"<tr{stripe}>{cells}</tr>"
     return (
-        f'<div style="overflow-x:auto; margin-bottom:20px;">'
-        f'<table style="border-collapse:collapse; width:100%; font-size:0.9em;">'
+        f'<div class="ra-table-wrap">'
+        f'<table class="ra-table">'
         f'<thead><tr>{th_cells}</tr></thead>'
         f'<tbody>{body_rows}</tbody>'
         f'</table></div>'
     )
+
+
+def _build_terminal_wealth_table(tw_data: dict) -> str:
+    """Render P5 / P50 / P95 terminal wealth as an HTML table (portfolios as rows)."""
+    portfolios = tw_data.get("portfolios", [])
+    p5s  = tw_data.get("p5",  [])
+    p50s = tw_data.get("p50", [])
+    p95s = tw_data.get("p95", [])
+    if not portfolios:
+        return '<p style="color:#999;font-style:italic;">No projection data available.</p>'
+    th = (
+        "<th>Portfolio</th>"
+        "<th>P5 — Pessimistic</th>"
+        "<th>P50 — Median</th>"
+        "<th>P95 — Optimistic</th>"
+    )
+    body = ""
+    for i, name in enumerate(portfolios):
+        stripe = ' style="background:#f8f9fa"' if i % 2 == 1 else ""
+        p5  = f"${p5s[i]:,.0f}"  if i < len(p5s)  else "—"
+        p50 = f"${p50s[i]:,.0f}" if i < len(p50s) else "—"
+        p95 = f"${p95s[i]:,.0f}" if i < len(p95s) else "—"
+        body += f'<tr{stripe}><td><strong>{name}</strong></td><td>{p5}</td><td>{p50}</td><td>{p95}</td></tr>'
+    return (
+        f'<div class="ra-table-wrap">'
+        f'<table class="ra-table">'
+        f'<thead><tr>{th}</tr></thead>'
+        f'<tbody>{body}</tbody>'
+        f'</table></div>'
+    )
+
+
+def _md_to_html(text: str) -> str:
+    """
+    Minimal Markdown → HTML converter for advisor recommendation text.
+    Handles: ## / ### headings, **bold**, blank lines, plain lines.
+    """
+    import re
+    parts = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.startswith("### "):
+            body = s[4:].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            parts.append(
+                f'<h4 style="color:#1a5276;margin:14px 0 4px 0;font-size:0.95em;">{body}</h4>'
+            )
+        elif s.startswith("## "):
+            body = s[3:].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            parts.append(
+                f'<h3 style="color:#1a5276;margin:20px 0 6px 0;font-size:1em;'
+                f'border-bottom:1px solid #d5e8f0;padding-bottom:4px;">{body}</h3>'
+            )
+        elif s == "":
+            parts.append('<div style="height:6px"></div>')
+        else:
+            escaped = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
+            parts.append(escaped + "<br>")
+    return "".join(parts)
+
+
+def _build_holdings_blurb(rec_portfolio: dict, holdings_rows: list[dict]) -> str:
+    """
+    Generate a brief allocation description for the Recommended Holdings tab.
+    Returns an empty string if data is missing or malformed.
+    """
+    if not rec_portfolio or not holdings_rows:
+        return ""
+    try:
+        label = rec_portfolio["label"]
+        ret   = f"{rec_portfolio['stats']['ret']:.1%}"
+        vol   = f"{rec_portfolio['stats']['vol']:.1%}"
+        prob  = f"{rec_portfolio['goal_probability']:.1%}"
+
+        top3 = holdings_rows[:3]
+        top3_str = ", ".join(
+            f"<strong>{r['Ticker']}</strong> ({r['Weight']})" for r in top3
+        )
+        top3_pct = sum(float(r["Weight"].rstrip("%")) for r in top3)
+
+        return (
+            f'<p style="color:#2c3e50;line-height:1.7;margin:0 0 16px 0;">'
+            f'The <strong>{label}</strong> targets an expected annual return of '
+            f'<strong>{ret}</strong> with annualised volatility of <strong>{vol}</strong>, '
+            f'giving a <strong>{prob}</strong> probability of meeting your goal. '
+            f'The top three positions — {top3_str} — together represent '
+            f'<strong>{top3_pct:.0f}%</strong> of the portfolio.'
+            f'</p>'
+        )
+    except (KeyError, IndexError, TypeError, ValueError):
+        return ""
+
+
+def _portfolio_color(label: str, idx: int) -> str:
+    """Map a portfolio label to its brand colour (PRD §3.2.2)."""
+    lo = label.lower()
+    if "conserv" in lo:                    return "#4A90D9"
+    if "recommend" in lo:                  return "#2ECC71"
+    if "aggress" in lo or "growth" in lo:  return "#E74C3C"
+    return ("#4A90D9", "#2ECC71", "#E74C3C")[idx % 3]
+
+
+def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric") -> str:
+    """
+    Pure CSS horizontal bar chart — no JS, no Plotly.
+
+    rows       : list of dicts, first key = group_key, remaining keys = portfolio names.
+    title      : chart heading.
+    group_key  : name of the first column ("Metric" or "Scenario").
+
+    Each group shows one horizontal bar per portfolio, scaled to the group's max value.
+    Bar width uses inline style="width:XX%" so no JS is needed.
+    """
+    if not rows:
+        return ""
+
+    portfolio_names = [k for k in rows[0].keys() if k != group_key]
+
+    # ── Legend ────────────────────────────────────────────────────────────
+    legend_items = "".join(
+        f'<span style="display:inline-flex;align-items:center;gap:5px;'
+        f'font-size:0.82em;color:#2c3e50;">'
+        f'<span style="display:inline-block;width:10px;height:10px;'
+        f'background:{_portfolio_color(n, i)};border-radius:2px;"></span>{n}</span>'
+        for i, n in enumerate(portfolio_names)
+    )
+    legend_html = (
+        f'<div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:14px;">'
+        f'{legend_items}</div>'
+    )
+
+    # ── Metric groups ─────────────────────────────────────────────────────
+    groups_html = ""
+    for row in rows:
+        metric = row[group_key]
+
+        # Parse raw values to float for scaling
+        num_vals: dict[str, float] = {}
+        for name in portfolio_names:
+            raw = str(row.get(name, "0"))
+            try:
+                num_vals[name] = float(raw.rstrip("%").strip())
+            except ValueError:
+                num_vals[name] = 0.0
+
+        max_val = max(num_vals.values()) or 1.0
+
+        bars_html = ""
+        for i, name in enumerate(portfolio_names):
+            color   = _portfolio_color(name, i)
+            pct     = (num_vals[name] / max_val) * 86   # cap at 86% so label fits
+            display = row.get(name, "")
+            bars_html += (
+                f'<div style="display:flex;align-items:center;margin-bottom:5px;">'
+                f'<div style="width:160px;font-size:0.8em;color:#5d6d7e;'
+                f'text-align:right;padding-right:10px;flex-shrink:0;'
+                f'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{name}</div>'
+                f'<div style="flex:1;background:#eef2f7;border-radius:3px;height:20px;overflow:hidden;">'
+                f'<div style="width:{pct:.1f}%;height:100%;background:{color};border-radius:3px;"></div>'
+                f'</div>'
+                f'<div style="width:60px;font-size:0.82em;color:#2c3e50;'
+                f'padding-left:8px;text-align:right;flex-shrink:0;font-weight:600;">{display}</div>'
+                f'</div>'
+            )
+
+        groups_html += (
+            f'<div style="margin-bottom:18px;">'
+            f'<div style="font-size:0.87em;font-weight:600;color:#1a5276;'
+            f'margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid #eaf2f8;">'
+            f'{metric}</div>'
+            f'{bars_html}'
+            f'</div>'
+        )
+
+    return (
+        f'<div style="background:#fafbfc;border:1px solid #e9ecef;'
+        f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
+        f'<div style="font-size:0.95em;font-weight:700;color:#1a5276;margin-bottom:12px;">'
+        f'{title}</div>'
+        f'{legend_html}'
+        f'{groups_html}'
+        f'</div>'
+    )
+
+
+def _build_css_stacked_bar(holdings_rows: list[dict], title: str) -> str:
+    """
+    CSS horizontal stacked bar for portfolio holdings allocation.
+    Each holding is one coloured segment; width = weight%.
+    Top-10 shown; remainder grouped as "Others".
+    """
+    if not holdings_rows:
+        return ""
+
+    PALETTE = [
+        "#4A90D9", "#2ECC71", "#E74C3C", "#F39C12", "#9B59B6",
+        "#1ABC9C", "#E67E22", "#3498DB", "#E91E63", "#00BCD4",
+    ]
+
+    parsed: list[tuple[str, float]] = []
+    for row in holdings_rows:
+        try:
+            w = float(str(row.get("Weight", "0%")).rstrip("%").strip())
+        except ValueError:
+            w = 0.0
+        parsed.append((row.get("Ticker", ""), w))
+
+    total    = sum(w for _, w in parsed) or 100.0
+    top10    = parsed[:10]
+    top10_w  = sum(w for _, w in top10)
+    others_w = max(0.0, total - top10_w)
+
+    segments      = ""
+    legend_items  = ""
+    for i, (ticker, weight) in enumerate(top10):
+        color = PALETTE[i % len(PALETTE)]
+        pct   = (weight / total) * 100
+        segments += (
+            f'<div style="width:{pct:.2f}%;height:100%;background:{color};'
+            f'display:inline-block;overflow:hidden;" title="{ticker}: {weight:.1f}%"></div>'
+        )
+        legend_items += (
+            f'<span style="display:inline-flex;align-items:center;gap:4px;'
+            f'font-size:0.78em;color:#2c3e50;">'
+            f'<span style="display:inline-block;width:10px;height:10px;'
+            f'background:{color};border-radius:2px;flex-shrink:0;"></span>'
+            f'{ticker} ({weight:.1f}%)</span>'
+        )
+
+    if others_w > 0.5:
+        pct = (others_w / total) * 100
+        segments += (
+            f'<div style="width:{pct:.2f}%;height:100%;background:#95A5A6;'
+            f'display:inline-block;" title="Others: {others_w:.1f}%"></div>'
+        )
+        legend_items += (
+            f'<span style="display:inline-flex;align-items:center;gap:4px;'
+            f'font-size:0.78em;color:#2c3e50;">'
+            f'<span style="display:inline-block;width:10px;height:10px;'
+            f'background:#95A5A6;border-radius:2px;flex-shrink:0;"></span>'
+            f'Others ({others_w:.1f}%)</span>'
+        )
+
+    return (
+        f'<div style="background:#fafbfc;border:1px solid #e9ecef;'
+        f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
+        f'<div style="font-size:0.95em;font-weight:700;color:#1a5276;margin-bottom:12px;">'
+        f'{title}</div>'
+        f'<div style="height:32px;border-radius:4px;overflow:hidden;display:flex;'
+        f'margin-bottom:12px;border:1px solid #dee2e6;">'
+        f'{segments}'
+        f'</div>'
+        f'<div style="display:flex;flex-wrap:wrap;gap:8px 14px;">{legend_items}</div>'
+        f'</div>'
+    )
+
+
+def _build_css_terminal_wealth_chart(
+    tw_data: dict, goal_amount: float, title: str
+) -> str:
+    """
+    Pure CSS horizontal bar chart for P5 / P50 / P95 terminal wealth.
+    Rows = percentile bands; bars = one per portfolio (coloured by brand colour).
+    An orange goal-amount marker is rendered as an absolutely positioned thin bar.
+    """
+    portfolios = tw_data.get("portfolios", [])
+    p5s  = tw_data.get("p5",  [])
+    p50s = tw_data.get("p50", [])
+    p95s = tw_data.get("p95", [])
+    if not portfolios:
+        return ""
+
+    all_vals = [v for vals in (p5s, p50s, p95s) for v in vals]
+    max_val  = max(all_vals) if all_vals else 1.0
+
+    # Goal marker: position as % of bar area (max 86%)
+    goal_pct = min((goal_amount / max_val) * 86, 86) if goal_amount > 0 and max_val > 0 else 0
+
+    # Legend
+    legend_html = (
+        f'<div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:14px;">'
+        + "".join(
+            f'<span style="display:inline-flex;align-items:center;gap:5px;'
+            f'font-size:0.82em;color:#2c3e50;">'
+            f'<span style="display:inline-block;width:10px;height:10px;'
+            f'background:{_portfolio_color(n, i)};border-radius:2px;"></span>{n}</span>'
+            for i, n in enumerate(portfolios)
+        )
+        + f'</div>'
+    )
+
+    # Goal annotation row
+    goal_note = (
+        f'<div style="font-size:0.8em;color:#E67E22;margin-bottom:10px;">'
+        f'<span style="display:inline-block;width:14px;height:2px;background:#E67E22;'
+        f'vertical-align:middle;margin-right:4px;"></span>'
+        f'Orange marker = Goal: ${goal_amount:,.0f}</div>'
+    ) if goal_amount > 0 else ""
+
+    # Percentile groups
+    groups_html = ""
+    for pname, pvals in [
+        ("P5 — Pessimistic", p5s),
+        ("P50 — Median",     p50s),
+        ("P95 — Optimistic", p95s),
+    ]:
+        bars_html = ""
+        for i, name in enumerate(portfolios):
+            if i >= len(pvals):
+                continue
+            color   = _portfolio_color(name, i)
+            val     = pvals[i]
+            bar_pct = (val / max_val) * 86
+            goal_marker = (
+                f'<div style="position:absolute;left:{goal_pct:.1f}%;top:0;'
+                f'height:100%;width:2px;background:#E67E22;opacity:0.85;"></div>'
+            ) if goal_pct > 0 else ""
+            bars_html += (
+                f'<div style="display:flex;align-items:center;margin-bottom:5px;">'
+                f'<div style="width:160px;font-size:0.8em;color:#5d6d7e;text-align:right;'
+                f'padding-right:10px;flex-shrink:0;white-space:nowrap;overflow:hidden;'
+                f'text-overflow:ellipsis;">{name}</div>'
+                f'<div style="flex:1;background:#eef2f7;border-radius:3px;height:20px;'
+                f'overflow:hidden;position:relative;">'
+                f'<div style="width:{bar_pct:.1f}%;height:100%;background:{color};'
+                f'border-radius:3px;"></div>'
+                f'{goal_marker}'
+                f'</div>'
+                f'<div style="width:88px;font-size:0.82em;color:#2c3e50;padding-left:8px;'
+                f'text-align:right;flex-shrink:0;font-weight:600;">${val:,.0f}</div>'
+                f'</div>'
+            )
+
+        groups_html += (
+            f'<div style="margin-bottom:18px;">'
+            f'<div style="font-size:0.87em;font-weight:600;color:#1a5276;'
+            f'margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid #eaf2f8;">'
+            f'{pname}</div>'
+            f'{bars_html}'
+            f'</div>'
+        )
+
+    return (
+        f'<div style="background:#fafbfc;border:1px solid #e9ecef;'
+        f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
+        f'<div style="font-size:0.95em;font-weight:700;color:#1a5276;margin-bottom:8px;">'
+        f'{title}</div>'
+        f'{goal_note}'
+        f'{legend_html}'
+        f'{groups_html}'
+        f'</div>'
+    )
+
+
+def _build_comparison_blurb(portfolios: list[dict]) -> str:
+    """
+    Auto-generate a 3-sentence risk/reward summary from the raw _portfolios list.
+    Returns an empty string if data is missing or malformed.
+    """
+    if len(portfolios) < 3:
+        return ""
+    try:
+        cons, rec, agg = portfolios[0], portfolios[1], portfolios[2]
+
+        def _fmt(p: dict) -> tuple[str, str, str, str]:
+            """Return (label, ret%, vol%, goal_prob%) strings."""
+            label = p["label"]
+            ret   = f"{p['stats']['ret']:.1%}"
+            vol   = f"{p['stats']['vol']:.1%}"
+            prob  = f"{p['goal_probability']:.1%}"
+            return label, ret, vol, prob
+
+        cl, cr, cv, cp = _fmt(cons)
+        rl, rr, rv, rp = _fmt(rec)
+        al, ar, av, ap = _fmt(agg)
+
+        lines = [
+            f'<p style="color:#2c3e50;line-height:1.7;margin:16px 0 6px 0;">'
+            f'<strong>{cl}</strong> prioritises capital safety with an expected return of '
+            f'<strong>{cr}</strong> and volatility of <strong>{cv}</strong>, '
+            f'giving a <strong>{cp}</strong> probability of meeting your goal.'
+            f'</p>',
+
+            f'<p style="color:#2c3e50;line-height:1.7;margin:0 0 6px 0;">'
+            f'<strong>{rl}</strong> strikes a balance between growth and risk — '
+            f'expected return <strong>{rr}</strong>, volatility <strong>{rv}</strong>, '
+            f'and a goal probability of <strong>{rp}</strong>.'
+            f'</p>',
+
+            f'<p style="color:#2c3e50;line-height:1.7;margin:0 0 20px 0;">'
+            f'<strong>{al}</strong> maximises return potential at <strong>{ar}</strong> '
+            f'but accepts higher volatility (<strong>{av}</strong>), '
+            f'raising goal probability to <strong>{ap}</strong> at the cost of wider outcome swings.'
+            f'</p>',
+        ]
+        return "".join(lines)
+    except (KeyError, IndexError, TypeError):
+        return ""
 
 
 def _render_plan_html(
@@ -237,27 +628,98 @@ def _render_plan_html(
     holdings_table   = _rows_to_html_table(holdings_rows)
     scenario_table   = _rows_to_html_table(scenario_rows)
 
-    # ── Recommendation text (safe HTML) ───────────────────────────────────
-    rec_html = (
-        recommendation
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\n", "<br>")
-    )
+    # ── Recommendation text: Markdown → HTML (3b-5) ──────────────────────
     rec_body = (
         f'<div style="background:#f0f9f0;padding:20px;border-radius:8px;'
-        f'border-left:4px solid #2ecc71;line-height:1.7;">{rec_html}</div>'
-        if rec_html else
+        f'border-left:4px solid #2ecc71;line-height:1.7;">'
+        f'{_md_to_html(recommendation)}</div>'
+        if recommendation else
         '<p style="color:#999;font-style:italic;">No recommendation available.</p>'
     )
 
+    # ── CSS charts + text blurbs ──────────────────────────────────────────
+    raw_portfolios    = adapted.get("_portfolios", [])
+    comparison_blurb  = _build_comparison_blurb(raw_portfolios)
+    rec_portfolio     = raw_portfolios[1] if len(raw_portfolios) > 1 else {}
+    holdings_blurb    = _build_holdings_blurb(rec_portfolio, holdings_rows)
+    goal_amt          = client_profile.goal_amount if client_profile else 0.0
+
+    comparison_chart  = _build_css_bar_chart(
+        comparison_rows, "Portfolio Comparison — Key Metrics", group_key="Metric",
+    )
+    holdings_chart    = _build_css_stacked_bar(
+        holdings_rows, "Recommended Portfolio — Holdings Allocation",
+    )
+    tw_chart          = _build_css_terminal_wealth_chart(
+        tw_data, goal_amt, "Terminal Wealth Projections (P5 / P50 / P95)",
+    )
+    scenario_chart    = _build_css_bar_chart(
+        scenario_rows, "Goal Achievement Probability by Scenario", group_key="Scenario",
+    )
+
+    # ── Terminal wealth table + interpretation text (3b-2) ───────────────
+    tw_table = _build_terminal_wealth_table(tw_data)
+
+    tw_portfolios = tw_data.get("portfolios", [])
+    tw_p5         = tw_data.get("p5",  [])
+    tw_p50        = tw_data.get("p50", [])
+    tw_p95        = tw_data.get("p95", [])
+    horizon       = client_profile.horizon_years if client_profile else 0
+    goal          = client_profile.goal_amount   if client_profile else 0
+
+    if tw_portfolios and len(tw_p50) > 1:
+        rec_name = tw_portfolios[1]
+        med_val  = tw_p50[1]
+        pes_val  = tw_p5[1]  if len(tw_p5)  > 1 else 0
+        opt_val  = tw_p95[1] if len(tw_p95) > 1 else 0
+        goal_rel = (
+            f", which would <strong>{'exceed' if med_val >= goal else 'fall short of'}"
+            f" your ${goal:,.0f} target</strong>"
+            if goal else ""
+        )
+        tw_interp = (
+            f'<p style="color:#2c3e50;line-height:1.7;margin:16px 0 6px 0;">'
+            f'Under the <strong>median scenario (P50)</strong>, the <strong>{rec_name}</strong> '
+            f'is projected to reach <strong>${med_val:,.0f}</strong> after {horizon} years'
+            f'{goal_rel}.'
+            f'</p>'
+            f'<p style="color:#5d6d7e;line-height:1.7;margin:0 0 20px 0;">'
+            f'In an optimistic market (P95) this could grow to <strong>${opt_val:,.0f}</strong>; '
+            f'in a stress scenario (P5) it may reach <strong>${pes_val:,.0f}</strong>. '
+            f'The scenario table below shows how your goal probability shifts under '
+            f'market shocks and contribution changes.'
+            f'</p>'
+        )
+    else:
+        tw_interp = ""
+
     # ── Per-tab panel content ─────────────────────────────────────────────
-    p1 = profile_card
-    p2 = f"{comparison_table}{comparison_chart_html}"
-    p3 = f"{holdings_table}{holdings_chart_html}"
-    p4 = f"{terminal_chart_html}{scenario_table}{scenario_chart_html}"
-    p5 = rec_body
+    p1 = f'<h3 class="ra-section-title">📋 Investment Profile</h3>{profile_card}'
+    p2 = (
+        f'<h3 class="ra-section-title">📊 Portfolio Comparison</h3>'
+        f'{comparison_table}'
+        f'{comparison_chart}'
+        f'{comparison_blurb}'
+    )
+    p3 = (
+        f'<h3 class="ra-section-title">📂 Recommended Holdings</h3>'
+        f'{holdings_blurb}'
+        f'{holdings_chart}'
+        f'{holdings_table}'
+    )
+    p4 = (
+        f'<h3 class="ra-section-title">📈 Wealth Projections &amp; Scenarios</h3>'
+        f'{tw_chart}'
+        f'{tw_table}'
+        f'{tw_interp}'
+        f'<h4 style="color:#1a5276;margin:20px 0 10px 0;font-size:0.95em;">Stress-Test Scenarios</h4>'
+        f'{scenario_chart}'
+        f'{scenario_table}'
+    )
+    p5 = (
+        f'<h3 class="ra-section-title">💡 Advisor Recommendation</h3>'
+        f'{rec_body}'
+    )
 
     # ── Assemble tabbed HTML (pure CSS tabs — no JS) ─────────────────────
     # Radio inputs + CSS :checked selector drives tab switching.
@@ -319,8 +781,46 @@ def _render_plan_html(
   }}
 
   #ra-plan-root .ra-panel {{
-    padding: 8px 0 16px 0;
+    padding: 12px 0 24px 0;
     min-height: 200px;
+  }}
+
+  /* Section headings inside panels */
+  #ra-plan-root .ra-section-title {{
+    font-size: 1.05em;
+    font-weight: 700;
+    color: #1a5276;
+    border-bottom: 2px solid #1a5276;
+    padding-bottom: 6px;
+    margin: 0 0 16px 0;
+  }}
+
+  /* Styled data table */
+  #ra-plan-root .ra-table {{
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.9em;
+    margin-bottom: 24px;
+  }}
+  #ra-plan-root .ra-table th {{
+    padding: 9px 12px;
+    border: 1px solid #dee2e6;
+    background: #eaf2f8;
+    color: #1a5276;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+  }}
+  #ra-plan-root .ra-table td {{
+    padding: 8px 12px;
+    border: 1px solid #dee2e6;
+  }}
+  #ra-plan-root .ra-table tr:nth-child(even) td {{
+    background: #f8f9fa;
+  }}
+  #ra-plan-root .ra-table-wrap {{
+    overflow-x: auto;
+    margin-bottom: 24px;
   }}
 </style>
 
