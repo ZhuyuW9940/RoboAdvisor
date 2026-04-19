@@ -20,10 +20,12 @@ def run_optimization(
     aggressive_equity_max_weight: float,
     aggressive_label: str,
     # ── Client parameters — injected directly from validated ClientProfile ──
-    initial_wealth: float = 50_000,
-    monthly_contribution: float = 800,
-    horizon_years: int = 25,
-    goal_amount: float = 1_500_000,
+    # No defaults: if the agent omits these the tool will raise a TypeError,
+    # surfacing the bug immediately instead of silently using wrong values.
+    initial_wealth: float,
+    monthly_contribution: float,
+    horizon_years: int,
+    goal_amount: float,
 ) -> str:
     """
     Run mean-variance portfolio optimization for three points on the efficient frontier

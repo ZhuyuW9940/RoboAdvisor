@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 
 TRADING_DAYS = 252 # 设定一年中的交易日数量
 
@@ -43,31 +44,44 @@ def portfolio_stats(weights: np.ndarray, mu: np.ndarray, cov: np.ndarray, rf_ann
     sharpe = (ret - rf_annual) / vol if vol > 0 else np.nan
     return ret, vol, sharpe
 
-def mean_variance_weights(mu: np.ndarray, cov: np.ndarray, risk_aversion: float = 3.0, ridge: float = 1e-6):
+def constrained_mv_weights(
+    mu: np.ndarray,
+    cov: np.ndarray,
+    risk_aversion: float = 3.0,
+    cap: float = 0.20,
+    ridge: float = 1e-6,
+) -> np.ndarray:
     """
-    Unconstrained mean-variance solution (up to scaling):
-      w = (1/risk_aversion) * inv(cov) @ mu
-    ridge stabilizes inversion.
+    Constrained mean-variance optimization:
+      maximize  w'μ - (λ/2) w'Σw
+      subject to  sum(w) = 1,  0 <= w_i <= cap
+
+    Uses scipy SLSQP. risk_aversion (λ) is in the objective and NOT cancelled
+    by normalization — higher λ genuinely shifts weight toward lower-variance assets.
     """
-    cov2 = cov + ridge * np.eye(cov.shape[0])
-    return (1.0 / risk_aversion) * np.linalg.solve(cov2, mu)
+    n = len(mu)
+    cov_reg = cov + ridge * np.eye(n)
 
-def long_only_normalize(w: np.ndarray) -> np.ndarray:
-    """Project to long-only and normalize to sum to 1."""
-    w = np.clip(w, 0.0, None)
-    s = w.sum()
-    return w / s if s > 0 else np.ones_like(w) / len(w)
+    def objective(w):
+        return -(w @ mu) + (risk_aversion / 2.0) * (w @ cov_reg @ w)
 
-def apply_cap(w: np.ndarray, cap: float = 0.20, iters: int = 50) -> np.ndarray:
-    """Iteratively cap weights and renormalize."""
-    w2 = w.copy()
-    for _ in range(iters):
-        w2 = np.clip(w2, 0.0, cap)
-        s = w2.sum()
-        if s <= 0:
-            return np.ones_like(w2) / len(w2)
-        w2 = w2 / s
-    return w2
+    def grad(w):
+        return -mu + risk_aversion * (cov_reg @ w)
+
+    result = minimize(
+        objective,
+        x0=np.ones(n) / n,
+        jac=grad,
+        method="SLSQP",
+        bounds=[(0.0, cap)] * n,
+        constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1.0}],
+        options={"ftol": 1e-9, "maxiter": 1000},
+    )
+    if result.success:
+        w = np.clip(result.x, 0.0, cap)
+        return w / w.sum()
+    # Fallback: equal weight (should be rare)
+    return np.ones(n) / n
 
 # -----------------------------
 # 2) returns -> optimized portfolio
@@ -77,7 +91,7 @@ def optimize_portfolio(
     risk_aversion: float = 3.0,
     cap: float = 0.20,
     mu_cap_low: float = -0.05,
-    mu_cap_high: float = 0.08,
+    mu_cap_high: float = 0.15,
     ridge: float = 1e-6,
     rf_annual: float = 0.02,
 ):
@@ -94,17 +108,15 @@ def optimize_portfolio(
     mu_annual = mu_daily * TRADING_DAYS
     cov_annual = cov_daily * TRADING_DAYS
 
-    # Regularize mean (avoid extreme sample means)
+    # Regularize mean (clip extreme sample means; upper raised to 0.25 to preserve signal)
     mu_annual_adj = mu_annual.clip(lower=mu_cap_low, upper=mu_cap_high)
 
-    # Unconstrained -> long-only -> cap
-    w_raw = mean_variance_weights(mu_annual_adj.values, cov_annual.values, risk_aversion=risk_aversion, ridge=ridge)
-    w_lo = long_only_normalize(w_raw)
-    w_cap = apply_cap(w_lo, cap=cap)
+    # Constrained mean-variance: max(w'μ - (λ/2)w'Σw), sum=1, 0<=w<=cap
+    w = constrained_mv_weights(mu_annual_adj.values, cov_annual.values, risk_aversion, cap, ridge)
 
-    ret, vol, sharpe = portfolio_stats(w_cap, mu_annual_adj.values, cov_annual.values, rf_annual=rf_annual)
+    ret, vol, sharpe = portfolio_stats(w, mu_annual_adj.values, cov_annual.values, rf_annual=rf_annual)
 
-    weights = pd.Series(w_cap, index=returns.columns).sort_values(ascending=False)
+    weights = pd.Series(w, index=returns.columns).sort_values(ascending=False)
     stats = {"ret": ret, "vol": vol, "sharpe": sharpe}
     moments = {"mu_annual_adj": mu_annual_adj, "cov_annual": cov_annual}
     return weights, stats, moments
