@@ -282,10 +282,10 @@ def _build_holdings_blurb(rec_portfolio: dict, holdings_rows: list[dict]) -> str
 def _portfolio_color(label: str, idx: int) -> str:
     """Map a portfolio label to its brand colour (PRD §3.2.2)."""
     lo = label.lower()
-    if "conserv" in lo:                    return "#4A90D9"
-    if "recommend" in lo:                  return "#2ECC71"
-    if "aggress" in lo or "growth" in lo:  return "#E74C3C"
-    return ("#4A90D9", "#2ECC71", "#E74C3C")[idx % 3]
+    if "conserv" in lo:                    return "#7A8B99"
+    if "recommend" in lo:                  return "#A3B19B"
+    if "aggress" in lo or "growth" in lo:  return "#C58A80"
+    return ("#7A8B99", "#A3B19B", "#C58A80")[idx % 3]
 
 
 def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric") -> str:
@@ -630,8 +630,8 @@ def _render_plan_html(
 
     # ── Recommendation text: Markdown → HTML (3b-5) ──────────────────────
     rec_body = (
-        f'<div style="background:#f0f9f0;padding:20px;border-radius:8px;'
-        f'border-left:4px solid #2ecc71;line-height:1.7;">'
+        f'<div style="background:#f3f5f2;padding:20px;border-radius:8px;'
+        f'border-left:4px solid #A3B19B;line-height:1.7;">'
         f'{_md_to_html(recommendation)}</div>'
         if recommendation else
         '<p style="color:#999;font-style:italic;">No recommendation available.</p>'

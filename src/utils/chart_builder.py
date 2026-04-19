@@ -11,9 +11,9 @@ import plotly.graph_objects as go
 # ── Portfolio colour palette (PRD §3.2.2) ────────────────────────────────────
 
 _COLORS = [
-    "#4A90D9",  # Conservative — blue
-    "#2ECC71",  # Recommended  — green
-    "#E74C3C",  # Aggressive   — red
+    "#7A8B99",  # Conservative — Capital Preservation
+    "#A3B19B",  # Recommended  — Recommended Portfolio
+    "#C58A80",  # Aggressive   — Growth Maximization
 ]
 
 
@@ -21,11 +21,11 @@ def _color(label: str, idx: int) -> str:
     """Pick a deterministic colour from label keywords or fall back to index."""
     lo = label.lower()
     if "conserv" in lo:
-        return "#4A90D9"
+        return "#7A8B99"
     if "recommend" in lo:
-        return "#2ECC71"
+        return "#A3B19B"
     if "aggress" in lo:
-        return "#E74C3C"
+        return "#C58A80"
     return _COLORS[idx % len(_COLORS)]
 
 
