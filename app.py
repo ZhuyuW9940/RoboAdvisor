@@ -1206,6 +1206,7 @@ with gr.Blocks(title="RoboAdvisor — AI Wealth Management", css=_CSS) as demo:
                         height=460,
                         show_label=False,
                         layout="bubble",
+                        autoscroll=True,
                     )
 
                     with gr.Row():

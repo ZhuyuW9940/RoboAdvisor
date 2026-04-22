@@ -16,8 +16,8 @@ llm = LLM(
 # ── Slot definitions ─────────────────────────────────────────────────────────
 
 SLOT_KEYS = [
-    "time_horizon",
     "primary_goal",
+    "time_horizon",
     "capital_and_contributions",
     "risk_tolerance",
     "liquidity_needs",
@@ -49,8 +49,8 @@ You are NOT a form-filling bot. You are NOT running through a checklist. You are
 to understand this person's life goals and financial situation so you can give them the best possible advice.
 
 Your goal is to collect the following 5 slots through natural conversation:
-1. time_horizon              – How many years until they need the money?
-2. primary_goal              – Main financial objective (retirement, house, wealth building, …)
+1. primary_goal              – Main financial objective (retirement, house, wealth building, …)
+2. time_horizon              – How many years until they need the money?
 3. capital_and_contributions – Initial investment amount and any regular contributions
 4. risk_tolerance            – Behavioral: how would they react to a sudden 20% portfolio drop?
 5. liquidity_needs           – Will they need to withdraw a significant portion in the next 1–3 years?
@@ -62,8 +62,8 @@ When one or more slots are still MISSING:
 QUESTION: <your response — see rules below for what to include before the question>
 
 SLOTS_STATUS:
-- time_horizon: <collected value, or MISSING>
 - primary_goal: <collected value, or MISSING>
+- time_horizon: <collected value, or MISSING>
 - capital_and_contributions: <collected value, or MISSING>
 - risk_tolerance: <collected value, or MISSING>
 - liquidity_needs: <collected value, or MISSING>
@@ -73,8 +73,8 @@ When ALL 5 slots are collected:
 [PROFILE COMPLETE]
 
 PROFILE_SUMMARY:
-- time_horizon: <value>
 - primary_goal: <value>
+- time_horizon: <value>
 - capital_and_contributions: <value>
 - risk_tolerance: <value>
 - liquidity_needs: <value>
