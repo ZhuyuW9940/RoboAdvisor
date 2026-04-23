@@ -10,6 +10,7 @@ Architecture (v3 — simplified):
 """
 from __future__ import annotations
 
+import math
 import re
 import threading
 import traceback
@@ -365,11 +366,11 @@ def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric"
     )
 
 
-def _build_css_stacked_bar(holdings_rows: list[dict], title: str) -> str:
+def _build_css_pie_chart(holdings_rows: list[dict], title: str) -> str:
     """
-    CSS horizontal stacked bar for portfolio holdings allocation.
-    Each holding is one coloured segment; width = weight%.
-    Top-10 shown; remainder grouped as "Others".
+    SVG pie chart with leader lines for portfolio holdings allocation.
+    Slices ≥ 3% get an individual leader-line label; smaller slices appear
+    in a compact legend row below the chart.
     """
     if not holdings_rows:
         return ""
@@ -392,35 +393,107 @@ def _build_css_stacked_bar(holdings_rows: list[dict], title: str) -> str:
     top10_w  = sum(w for _, w in top10)
     others_w = max(0.0, total - top10_w)
 
-    segments      = ""
-    legend_items  = ""
-    for i, (ticker, weight) in enumerate(top10):
-        color = PALETTE[i % len(PALETTE)]
-        pct   = (weight / total) * 100
-        segments += (
-            f'<div style="width:{pct:.2f}%;height:100%;background:{color};'
-            f'display:inline-block;overflow:hidden;" title="{ticker}: {weight:.1f}%"></div>'
+    items  = list(top10)
+    colors = list(PALETTE[:len(items)])
+    if others_w > 0.5:
+        items.append(("Others", others_w))
+        colors.append("#95A5A6")
+
+    # ── SVG geometry ──────────────────────────────────────────────────────
+    CX, CY, R       = 280, 210, 130
+    LINE_START_R     = R + 10
+    LINE_END_R       = R + 38
+    ELBOW_LEN        = 42
+    MIN_LABEL_PCT    = 3.0
+
+    half_pi = math.pi / 2
+    slices_svg: list[str] = []
+    labels_svg: list[str] = []
+    small_legend: list[tuple[str, float, str]] = []
+
+    cumulative = 0.0
+    for (ticker, weight), color in zip(items, colors):
+        pct         = weight / total * 100
+        start_angle = (cumulative / total) * 2 * math.pi - half_pi
+        end_angle   = ((cumulative + weight) / total) * 2 * math.pi - half_pi
+        mid_angle   = (start_angle + end_angle) / 2
+
+        # Arc path
+        x1 = CX + R * math.cos(start_angle)
+        y1 = CY + R * math.sin(start_angle)
+        x2 = CX + R * math.cos(end_angle)
+        y2 = CY + R * math.sin(end_angle)
+        large_arc = 1 if (weight / total) > 0.5 else 0
+        d = (f"M {CX:.1f},{CY:.1f} L {x1:.1f},{y1:.1f} "
+             f"A {R},{R} 0 {large_arc},1 {x2:.1f},{y2:.1f} Z")
+        slices_svg.append(
+            f'<path d="{d}" fill="{color}" stroke="white" stroke-width="2.5"/>'
         )
-        legend_items += (
-            f'<span style="display:inline-flex;align-items:center;gap:4px;'
+
+        if pct >= MIN_LABEL_PCT:
+            # Radial line out then horizontal elbow
+            lx1 = CX + LINE_START_R * math.cos(mid_angle)
+            ly1 = CY + LINE_START_R * math.sin(mid_angle)
+            lx2 = CX + LINE_END_R   * math.cos(mid_angle)
+            ly2 = CY + LINE_END_R   * math.sin(mid_angle)
+            going_right  = math.cos(mid_angle) >= 0
+            elbow_x      = lx2 + (ELBOW_LEN if going_right else -ELBOW_LEN)
+            text_anchor  = "start" if going_right else "end"
+            text_x       = elbow_x + (4 if going_right else -4)
+
+            labels_svg.append(
+                f'<polyline points="{lx1:.1f},{ly1:.1f} {lx2:.1f},{ly2:.1f} '
+                f'{elbow_x:.1f},{ly2:.1f}" '
+                f'fill="none" stroke="#b0bec5" stroke-width="1.2"/>'
+                f'<circle cx="{lx1:.1f}" cy="{ly1:.1f}" r="2" fill="{color}"/>'
+                # ticker name (bold)
+                f'<text x="{text_x:.1f}" y="{ly2 - 5:.1f}" '
+                f'text-anchor="{text_anchor}" '
+                f'font-size="12" font-weight="600" '
+                f'font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif" '
+                f'fill="#2c3e50">{ticker}</text>'
+                # percentage (muted, smaller)
+                f'<text x="{text_x:.1f}" y="{ly2 + 8:.1f}" '
+                f'text-anchor="{text_anchor}" '
+                f'font-size="10.5" '
+                f'font-family="-apple-system,sans-serif" '
+                f'fill="#7f8c8d">{pct:.1f}%</text>'
+            )
+        else:
+            small_legend.append((ticker, pct, color))
+
+        cumulative += weight
+
+    # ── Assemble SVG ──────────────────────────────────────────────────────
+    svg = (
+        f'<svg width="100%" viewBox="0 0 560 420" '
+        f'xmlns="http://www.w3.org/2000/svg" '
+        f'style="display:block;margin:0 auto;max-width:580px;">'
+        f'<defs>'
+        f'<filter id="pie-shadow" x="-8%" y="-8%" width="116%" height="116%">'
+        f'<feDropShadow dx="0" dy="2" stdDeviation="4" flood-opacity="0.13"/>'
+        f'</filter>'
+        f'</defs>'
+        f'<g filter="url(#pie-shadow)">{"".join(slices_svg)}</g>'
+        f'{"".join(labels_svg)}'
+        f'</svg>'
+    )
+
+    # ── Small-slice legend (only rendered when needed) ────────────────────
+    legend_html = ""
+    if small_legend:
+        items_html = "".join(
+            f'<span style="display:inline-flex;align-items:center;gap:5px;'
             f'font-size:0.78em;color:#2c3e50;">'
             f'<span style="display:inline-block;width:10px;height:10px;'
             f'background:{color};border-radius:2px;flex-shrink:0;"></span>'
-            f'{ticker} ({weight:.1f}%)</span>'
+            f'{ticker} ({pct:.1f}%)</span>'
+            for ticker, pct, color in small_legend
         )
-
-    if others_w > 0.5:
-        pct = (others_w / total) * 100
-        segments += (
-            f'<div style="width:{pct:.2f}%;height:100%;background:#95A5A6;'
-            f'display:inline-block;" title="Others: {others_w:.1f}%"></div>'
-        )
-        legend_items += (
-            f'<span style="display:inline-flex;align-items:center;gap:4px;'
-            f'font-size:0.78em;color:#2c3e50;">'
-            f'<span style="display:inline-block;width:10px;height:10px;'
-            f'background:#95A5A6;border-radius:2px;flex-shrink:0;"></span>'
-            f'Others ({others_w:.1f}%)</span>'
+        legend_html = (
+            f'<div style="display:flex;flex-wrap:wrap;gap:8px 14px;'
+            f'margin-top:10px;padding-top:10px;border-top:1px solid #eee;">'
+            f'{items_html}</div>'
         )
 
     return (
@@ -428,11 +501,8 @@ def _build_css_stacked_bar(holdings_rows: list[dict], title: str) -> str:
         f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
         f'<div style="font-size:0.95em;font-weight:700;color:#1a5276;margin-bottom:12px;">'
         f'{title}</div>'
-        f'<div style="height:32px;border-radius:4px;overflow:hidden;display:flex;'
-        f'margin-bottom:12px;border:1px solid #dee2e6;">'
-        f'{segments}'
-        f'</div>'
-        f'<div style="display:flex;flex-wrap:wrap;gap:8px 14px;">{legend_items}</div>'
+        f'{svg}'
+        f'{legend_html}'
         f'</div>'
     )
 
@@ -627,7 +697,7 @@ def _render_plan_html(
     comparison_chart  = _build_css_bar_chart(
         comparison_rows, "Portfolio Comparison — Key Metrics", group_key="Metric",
     )
-    holdings_chart    = _build_css_stacked_bar(
+    holdings_chart    = _build_css_pie_chart(
         holdings_rows, "Recommended Portfolio — Holdings Allocation",
     )
     tw_chart          = _build_css_terminal_wealth_chart(
