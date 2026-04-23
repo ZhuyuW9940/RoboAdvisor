@@ -40,8 +40,10 @@ _MISSING_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Phrases indicating client uncertainty — use search() not match() so it catches
-# sentences like "I'm not sure, maybe around 20 years"
+# Detects slot values that ARE purely an uncertainty phrase (fullmatch only).
+# Using fullmatch prevents false positives when the LLM paraphrases a real
+# user answer with a hedging modifier, e.g. "probably $1,000/month" or
+# "maybe 25 years" — these contain hedge words but carry actual data.
 _UNCERTAIN_RE = re.compile(
     r"unsure|not\s+sure|i'?m\s+not\s+sure|i\s+am\s+not\s+sure|"
     r"i\s+don'?t\s+know|don'?t\s+know|dunno|"
@@ -189,7 +191,7 @@ def _parse_slots(response: str) -> dict[str, str | None]:
             )
             if m:
                 raw = m.group(1).strip().strip("*_")
-                slots[slot_key] = None if (_MISSING_RE.match(raw) or _UNCERTAIN_RE.search(raw)) else raw
+                slots[slot_key] = None if (_MISSING_RE.match(raw) or _UNCERTAIN_RE.fullmatch(raw.strip())) else raw
                 break  # found this slot — move to next key
 
     return slots

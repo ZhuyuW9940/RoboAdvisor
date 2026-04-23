@@ -23,12 +23,6 @@ from src.agents.client_profiler import (
 )
 from main import run_backoffice_pipeline, parse_client_profile, ClientProfile
 from src.utils.adapter import adapt_pipeline_output
-from src.utils.chart_builder import (
-    build_comparison_chart,
-    build_allocation_pie,
-    build_terminal_wealth_chart,
-    build_scenario_chart,
-)
 
 # ── Display labels for the 5 slots ──────────────────────────────────────────
 
@@ -282,10 +276,10 @@ def _build_holdings_blurb(rec_portfolio: dict, holdings_rows: list[dict]) -> str
 def _portfolio_color(label: str, idx: int) -> str:
     """Map a portfolio label to its brand colour (PRD §3.2.2)."""
     lo = label.lower()
-    if "conserv" in lo:                    return "#7A8B99"
-    if "recommend" in lo:                  return "#A3B19B"
-    if "aggress" in lo or "growth" in lo:  return "#C58A80"
-    return ("#7A8B99", "#A3B19B", "#C58A80")[idx % 3]
+    if "conserv" in lo or "preserv" in lo:  return "#3D5A80"
+    if "recommend" in lo:                    return "#81B29A"
+    if "aggress" in lo or "growth" in lo:    return "#E07A5F"
+    return ("#3D5A80", "#81B29A", "#E07A5F")[idx % 3]
 
 
 def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric") -> str:
@@ -608,20 +602,6 @@ def _render_plan_html(
     scenario_rows   = adapted.get("scenario_rows",   [])
     tw_data         = adapted.get("terminal_wealth_data", {})
     recommendation  = adapted.get("advisor_recommendation", "") or ""
-
-    # ── Plotly figures ────────────────────────────────────────────────────
-    comparison_fig = build_comparison_chart(comparison_rows)
-    holdings_fig   = build_allocation_pie(holdings_rows)
-    terminal_fig   = build_terminal_wealth_chart(
-        tw_data, goal_amount=client_profile.goal_amount if client_profile else 0.0
-    )
-    scenario_fig   = build_scenario_chart(scenario_rows)
-
-    # CDN included once on the first chart; all others reuse the same Plotly.
-    comparison_chart_html = comparison_fig.to_html(full_html=False, include_plotlyjs="cdn")
-    holdings_chart_html   = holdings_fig.to_html(full_html=False,   include_plotlyjs=False)
-    terminal_chart_html   = terminal_fig.to_html(full_html=False,    include_plotlyjs=False)
-    scenario_chart_html   = scenario_fig.to_html(full_html=False,    include_plotlyjs=False)
 
     # ── HTML tables ───────────────────────────────────────────────────────
     comparison_table = _rows_to_html_table(comparison_rows)

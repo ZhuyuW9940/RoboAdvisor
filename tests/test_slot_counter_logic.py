@@ -142,13 +142,15 @@ def test_T2_only_asked_slot_incremented():
         _slots_resp({"primary_goal": "retirement", "time_horizon": "20 years"}),
         _slots_resp({"primary_goal": "retirement", "time_horizon": "20 years",
                      "capital_and_contributions": "$50,000"}),
-        # risk_tolerance answered with uncertain phrases → _UNCERTAIN_RE → None
+        # risk_tolerance answered with pure uncertainty phrases → _UNCERTAIN_RE fullmatch → None
+        # (use standalone phrases only; compound phrases like "maybe hold" are now
+        # correctly collected as real values under the fullmatch fix)
         _slots_resp({"primary_goal": "retirement", "time_horizon": "20 years",
                      "capital_and_contributions": "$50,000",
                      "risk_tolerance": "I'm not sure"}),
         _slots_resp({"primary_goal": "retirement", "time_horizon": "20 years",
                      "capital_and_contributions": "$50,000",
-                     "risk_tolerance": "maybe hold"}),
+                     "risk_tolerance": "not sure"}),
         _slots_resp({"primary_goal": "retirement", "time_horizon": "20 years",
                      "capital_and_contributions": "$50,000",
                      "risk_tolerance": "dunno"}),

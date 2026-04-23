@@ -56,7 +56,7 @@ class QuantConstraints(BaseModel):
 # ==========================================
 
 _extraction_llm = LLM(
-    model="gemini/gemini-1.5-flash",
+    model="gemini/gemini-2.5-flash",
     api_key=os.getenv("GOOGLE_API_KEY"),
     temperature=0.0   # deterministic — this is a data extraction task, not reasoning
 )

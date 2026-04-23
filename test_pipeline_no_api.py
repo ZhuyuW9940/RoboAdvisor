@@ -283,53 +283,9 @@ except Exception:
     traceback.print_exc()
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 5. Chart builders
+# 5. Profile card HTML
 # ─────────────────────────────────────────────────────────────────────────────
-section("5  Chart builders")
-
-try:
-    import plotly.graph_objects as go
-    from src.utils.chart_builder import (
-        build_comparison_chart,
-        build_allocation_pie,
-        build_terminal_wealth_chart,
-        build_scenario_chart,
-    )
-
-    dummy_profile_for_charts = ClientProfile(
-        initial_wealth=100_000, monthly_contribution=1_000,
-        horizon_years=20, goal_amount=1_500_000,
-    )
-
-    comparison_chart = build_comparison_chart(adapted.get("comparison_rows", []))
-    all_ok &= check("build_comparison_chart",
-                    isinstance(comparison_chart, go.Figure) and len(comparison_chart.data) > 0,
-                    f"{len(comparison_chart.data)} traces")
-
-    holdings_pie = build_allocation_pie(adapted.get("holdings_rows", []))
-    all_ok &= check("build_allocation_pie",
-                    isinstance(holdings_pie, go.Figure) and len(holdings_pie.data) > 0)
-
-    terminal_chart = build_terminal_wealth_chart(
-        adapted.get("terminal_wealth_data", {}),
-        goal_amount=dummy_profile_for_charts.goal_amount,
-    )
-    all_ok &= check("build_terminal_wealth_chart",
-                    isinstance(terminal_chart, go.Figure) and len(terminal_chart.data) > 0,
-                    f"{len(terminal_chart.data)} traces")
-
-    scenario_chart = build_scenario_chart(adapted.get("scenario_rows", []))
-    all_ok &= check("build_scenario_chart",
-                    isinstance(scenario_chart, go.Figure) and len(scenario_chart.data) > 0,
-                    f"{len(scenario_chart.data)} traces")
-except Exception:
-    all_ok = False
-    traceback.print_exc()
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 6. Profile card HTML
-# ─────────────────────────────────────────────────────────────────────────────
-section("6  Profile card HTML")
+section("5  Profile card HTML")
 
 try:
     from app import _build_profile_card
