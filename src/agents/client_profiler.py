@@ -40,6 +40,16 @@ _MISSING_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Phrases indicating client uncertainty — use search() not match() so it catches
+# sentences like "I'm not sure, maybe around 20 years"
+_UNCERTAIN_RE = re.compile(
+    r"unsure|not\s+sure|i'?m\s+not\s+sure|i\s+am\s+not\s+sure|"
+    r"i\s+don'?t\s+know|don'?t\s+know|dunno|"
+    r"\bmaybe\b|\bprobably\b|not\s+certain|"
+    r"\btbd\b|\buncertain\b|hard\s+to\s+say|no\s+idea|can'?t\s+say",
+    re.IGNORECASE,
+)
+
 # ── System prompt ─────────────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = """You are a Senior RoboAdvisor Profiler — a warm, trusted financial advisor meeting a new client for the very first time.
@@ -92,6 +102,48 @@ PROFILE_SUMMARY:
   Keep the insight to one sentence. Then move naturally into your next question.
 - Never make the client feel interrogated. If they seem uncertain, offer gentle guidance or a relatable example.
 - Vary your sentence structure and openings — don't start every response the same way.
+- Never repeat a question verbatim. If you need to re-ask a slot, change the framing
+  (open-ended → scenario → multiple-choice → confirm-default).
+- Ask about slots in this exact order: primary_goal → time_horizon →
+  capital_and_contributions → risk_tolerance → liquidity_needs.
+  Do not skip ahead even if the client volunteers information about
+  later slots (you may silently record that information, but your
+  explicit question must follow this order).
+
+━━ HANDLING CLIENT UNCERTAINTY ━━
+
+If the client gives an uncertain or hedging answer ("I'm not sure", "maybe",
+"I don't know", "it depends", "probably"), you MUST NOT mark that slot as
+collected. Instead, escalate your questioning strategy based on how many
+times this slot has already been asked:
+
+ATTEMPT 1 (first time asking): Use a normal open-ended question.
+
+ATTEMPT 2 (client was uncertain once): Switch to a CONCRETE SCENARIO or
+MULTIPLE-CHOICE framing. Examples:
+  - risk_tolerance → "Imagine you invested $100,000 and six months later
+    it's worth $80,000. Would you: (a) sell to stop further losses,
+    (b) hold and wait for recovery, or (c) invest more at the lower price?"
+  - capital_and_contributions → "No commitment needed — would you say you
+    could contribute (a) something consistent like $200-500/month,
+    (b) occasionally when you have extra, or (c) just the initial deposit
+    with nothing regular?"
+  - time_horizon → anchor to the goal: "When do you realistically think
+    you'd start needing to withdraw this money?"
+
+ATTEMPT 3 (still uncertain): Acknowledge the difficulty, suggest a
+reasonable default, and ask for simple confirmation. Example:
+  "That's completely fine — many clients feel this way before they see
+   concrete numbers. Based on what you've shared, I'll tentatively assume
+   [specific default]. You can adjust this after seeing the draft report.
+   Does that work?"
+
+If the client confirms the default on attempt 3, record the slot value as
+"[DEFAULT_ASSUMED] <the default you proposed>" so downstream agents know
+this field was a system assumption, not a client-stated preference.
+
+Never ask the SAME question twice in a row. Each follow-up must use a
+different framing from the previous attempt.
 """
 
 OPENING_MESSAGE = (
@@ -137,7 +189,7 @@ def _parse_slots(response: str) -> dict[str, str | None]:
             )
             if m:
                 raw = m.group(1).strip().strip("*_")
-                slots[slot_key] = None if _MISSING_RE.match(raw) else raw
+                slots[slot_key] = None if (_MISSING_RE.match(raw) or _UNCERTAIN_RE.search(raw)) else raw
                 break  # found this slot — move to next key
 
     return slots
@@ -191,6 +243,15 @@ class RoboAdvisorChat:
         ]
         # Populated when all 5 slots are collected (is_complete=True)
         self.profile_summary: str | None = None
+        # Per-slot attempt counters and forced-default store
+        self.slot_attempts: dict[str, int] = {k: 0 for k in SLOT_KEYS}
+        self.MAX_ATTEMPTS_PER_SLOT: int = 3
+        # Slots force-filled with DEFAULT_ASSUMED after exhausting attempts;
+        # merged into parsed slots every turn so they survive LLM re-parsing
+        self.forced_defaults: dict[str, str] = {}
+        # Slot state after the previous turn; used to identify current_focus
+        # so we only count the slot actually being asked, not all None slots
+        self.last_slots: dict[str, str | None] = {k: None for k in SLOT_KEYS}
 
     def respond(
         self,
@@ -240,6 +301,69 @@ class RoboAdvisorChat:
 
         # ── Check 2: all slots collected but LLM forgot the flag ──────────
         slots = _parse_slots(response)
+
+        # ── Uncertainty guardrails: counter + forced-default merge ─────────
+        # Only count the current-focus slot (first uncollected in order).
+        current_focus = next(
+            (k for k in SLOT_KEYS
+             if self.last_slots.get(k) is None and k not in self.forced_defaults),
+            None,
+        )
+        if current_focus is not None and slots.get(current_focus) is None:
+            self.slot_attempts[current_focus] += 1
+
+        # Re-apply any previously forced defaults so they survive re-parsing
+        for k, v in self.forced_defaults.items():
+            if slots.get(k) is None:
+                slots[k] = v
+
+        # Identify newly exhausted slots and force-fill them
+        newly_exhausted = [
+            k for k, v in slots.items()
+            if v is None and self.slot_attempts[k] >= self.MAX_ATTEMPTS_PER_SLOT
+        ]
+        if newly_exhausted:
+            for k in newly_exhausted:
+                self.forced_defaults[k] = "[DEFAULT_ASSUMED] client unable to specify after 3 attempts"
+                slots[k] = self.forced_defaults[k]
+            self.messages.append({
+                "role": "user",
+                "content": (
+                    f"[SYSTEM] The client has been unable to specify: {', '.join(newly_exhausted)}. "
+                    f"Do not ask about these again. Acknowledge this briefly to the client, state that "
+                    f"prudent defaults will be applied and clearly flagged in the final report, "
+                    f"and proceed to output [PROFILE COMPLETE] once the remaining slots are collected."
+                ),
+            })
+            # Issue a follow-up LLM call so the agent acknowledges defaults this turn
+            try:
+                ack_response = str(llm.call(self.messages))
+            except Exception:
+                ack_response = response
+            self.messages.append({"role": "assistant", "content": ack_response})
+            # Merge any newly-collected slots from ack response, keep forced defaults
+            for k, v in _parse_slots(ack_response).items():
+                if v is not None and k not in self.forced_defaults:
+                    slots[k] = v
+            for k, v in self.forced_defaults.items():
+                slots[k] = v
+            self.last_slots = dict(slots)
+            response = ack_response  # use ack text for [PROFILE COMPLETE] re-check
+            if re.search(r"\[PROFILE\s+COMPLETE\]", response, re.IGNORECASE):
+                self.profile_summary = self._finish(response, fallback_slots=slots)
+                reply = (
+                    "Great! Your profile is complete. "
+                    "Click **Generate My Plan** to continue."
+                )
+                new_history = chat_history + [
+                    {"role": "user",      "content": user_message},
+                    {"role": "assistant", "content": reply},
+                ]
+                return reply, new_history, slots, True
+
+        # Record final slot state for next turn's focus calculation
+        self.last_slots = dict(slots)
+
         all_collected = all(v is not None for v in slots.values())
 
         if all_collected:
@@ -301,6 +425,46 @@ class RoboAdvisorChat:
 
             # ── Check 2: parse SLOTS_STATUS block ─────────────────────────
             slots = _parse_slots(response)
+
+            # ── Uncertainty guardrails ─────────────────────────────────────
+            # Only count the current-focus slot (first uncollected in order)
+            # so unasked slots never accumulate spurious counts.
+            current_focus = next(
+                (k for k in SLOT_KEYS
+                 if self.last_slots.get(k) is None and k not in self.forced_defaults),
+                None,
+            )
+            if current_focus is not None and slots.get(current_focus) is None:
+                self.slot_attempts[current_focus] += 1
+
+            # Re-apply previously forced defaults
+            for k, v in self.forced_defaults.items():
+                if slots.get(k) is None:
+                    slots[k] = v
+
+            # Record this turn's state for the next turn's focus calculation
+            self.last_slots = dict(slots)
+
+            # Force-fill newly exhausted slots and inject system nudge
+            newly_exhausted = [
+                k for k, v in slots.items()
+                if v is None and self.slot_attempts[k] >= self.MAX_ATTEMPTS_PER_SLOT
+            ]
+            if newly_exhausted:
+                for k in newly_exhausted:
+                    self.forced_defaults[k] = "[DEFAULT_ASSUMED] client unable to specify after 3 attempts"
+                    slots[k] = self.forced_defaults[k]
+                self.messages.append({
+                    "role": "user",
+                    "content": (
+                        f"[SYSTEM] The client has been unable to specify: {', '.join(newly_exhausted)}. "
+                        f"Do not ask about these again. Acknowledge this briefly to the client, state that "
+                        f"prudent defaults will be applied and clearly flagged in the final report, "
+                        f"and proceed to output [PROFILE COMPLETE] once the remaining slots are collected."
+                    ),
+                })
+                continue  # re-enter loop; LLM will acknowledge on next iteration
+
             all_collected = all(v is not None for v in slots.values())
 
             if all_collected:
@@ -333,4 +497,5 @@ class RoboAdvisorChat:
             # reconstruct it from the slots we already have.
             summary = _build_summary_from_slots(fallback_slots or {})
         print(summary)
+        print(f"\n[DIAGNOSTIC-1] Phase 1 final output (summary passed to parse_client_profile):\n{summary}\n[DIAGNOSTIC-1 END]")
         return summary

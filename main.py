@@ -30,6 +30,10 @@ class ClientProfile(BaseModel):
     monthly_contribution: float = Field(default=800.0,       ge=0,         description="Monthly contribution in USD")
     horizon_years:        int   = Field(default=25,          ge=1, le=50,  description="Investment horizon in years")
     goal_amount:          float = Field(default=1_500_000.0, ge=0,         description="Target wealth goal in USD")
+    defaults_applied:     list[str] = Field(
+        default_factory=list,
+        description="Names of fields where a system default was applied because the client could not specify",
+    )
 
 
 class QuantConstraints(BaseModel):
@@ -79,26 +83,58 @@ Conversion rules:
 - Output ONLY the JSON object — no markdown fences, no explanation.
 """
 
+# Mapping from SLOT_KEYS to ClientProfile field names (for [DEFAULT_ASSUMED] detection)
+_SLOT_TO_FIELDS: dict[str, list[str]] = {
+    "time_horizon":              ["horizon_years"],
+    "capital_and_contributions": ["initial_wealth", "monthly_contribution"],
+    "primary_goal":              ["goal_amount"],
+    "risk_tolerance":            ["risk_tolerance"],   # no numeric field; still tracked
+    "liquidity_needs":           ["liquidity_needs"],  # same
+}
+
 def parse_client_profile(summary_text: str) -> ClientProfile:
     """
     One-shot LLM extraction of numeric fields from Agent 1's free-text summary.
-    Falls back to ClientProfile defaults on any parsing or validation failure,
-    so Phase 2 always receives a well-typed object.
+    Falls back to ClientProfile defaults on any parsing or validation failure.
+    Detects [DEFAULT_ASSUMED] markers left by the profiler and records which
+    fields used system defaults in ClientProfile.defaults_applied.
     """
+    # Detect which slots were force-filled with [DEFAULT_ASSUMED]
+    defaults_applied: list[str] = []
+    for slot_key, field_names in _SLOT_TO_FIELDS.items():
+        pattern = re.compile(
+            rf"-\s*{re.escape(slot_key)}\s*:.*\[DEFAULT_ASSUMED\]",
+            re.IGNORECASE,
+        )
+        if pattern.search(summary_text):
+            defaults_applied.extend(field_names)
+
     try:
         response = str(_extraction_llm.call([
             {"role": "system", "content": _EXTRACTION_SYSTEM},
             {"role": "user",   "content": summary_text},
         ]))
+        print(f"\n[DIAGNOSTIC-2] Raw extraction LLM response:\n{response}\n[DIAGNOSTIC-2 END]")
         # Strip markdown code fences the model may add despite instructions
         cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response).strip()
         data = json.loads(cleaned)
-        profile = ClientProfile(**data)
+        profile = ClientProfile(**data, defaults_applied=defaults_applied)
         print(f"\n[Parsed ClientProfile] {profile.model_dump()}")
+        print(f"\n[DIAGNOSTIC-3] ClientProfile constructed successfully:")
+        print(f"  model_dump()     : {profile.model_dump()}")
+        print(f"  defaults_applied : {profile.defaults_applied}")
+        if defaults_applied:
+            print(f"[Notice] Defaults applied for: {defaults_applied}")
         return profile
     except (json.JSONDecodeError, ValidationError, Exception) as e:
         print(f"[Warning] ClientProfile parsing failed ({e}); falling back to defaults.")
-        return ClientProfile()
+        print(f"\n[DIAGNOSTIC-3-FALLBACK] 触发了异常回退，原因: {type(e).__name__}: {e}")
+        # Extraction itself failed — all numeric fields are defaults; record them
+        all_numeric = ["initial_wealth", "monthly_contribution", "horizon_years", "goal_amount"]
+        merged = list(dict.fromkeys(defaults_applied + all_numeric))  # preserve order, no duplicates
+        fallback_profile = ClientProfile(defaults_applied=merged)
+        print(f"  fallback profile : {fallback_profile.model_dump()}")
+        return fallback_profile
 
 
 # ==========================================
@@ -143,6 +179,13 @@ def run_backoffice_pipeline(
         agent=portfolio_builder,
     )
 
+    print(f"\n[DIAGNOSTIC-4] Values being injected into task3 description:")
+    print(f"  initial_wealth       : {client_profile.initial_wealth}")
+    print(f"  monthly_contribution : {client_profile.monthly_contribution}")
+    print(f"  horizon_years        : {client_profile.horizon_years}")
+    print(f"  goal_amount          : {client_profile.goal_amount}")
+    print(f"  defaults_applied     : {client_profile.defaults_applied}")
+
     # Task 3: Quant Analyst (Agent 3) — run optimizer with CIO constraints + client params
     task3_simulating = Task(
         description=(
@@ -167,6 +210,11 @@ def run_backoffice_pipeline(
     )
 
     # Task 4: Wealth Advisor (Agent 4) — write the final Markdown investment report
+    _defaults_disclosure = (
+        "None — all fields were explicitly provided by the client."
+        if not client_profile.defaults_applied
+        else ", ".join(client_profile.defaults_applied)
+    )
     task4_communicating = Task(
         description=(
             f"Using the client profile below and the THREE portfolio optimization results "
@@ -183,7 +231,18 @@ def run_backoffice_pipeline(
             f"4. Stress scenario results for all three portfolios.\n"
             f"5. A personalised recommendation (2-3 sentences) explaining which portfolio "
             f"best fits this specific client's situation and why.\n"
-            f"Format the output clearly using Markdown."
+            f"Format the output clearly using Markdown.\n\n"
+            f"IMPORTANT — DEFAULT VALUE DISCLOSURE:\n"
+            f"The following client fields were filled with system defaults because the "
+            f"client could not specify them during intake: {_defaults_disclosure}\n\n"
+            f"If this list is non-empty, the report MUST begin with a clearly visible "
+            f"callout box (use Markdown blockquote `>` formatting) stating:\n"
+            f"  - Which fields were assumed\n"
+            f"  - What default values were used\n"
+            f"  - That the client should review and confirm these assumptions before "
+            f"acting on the recommendations\n\n"
+            f"Do NOT hide or soften this disclosure. Transparency about assumptions is "
+            f"a regulatory and ethical requirement."
         ),
         expected_output=(
             "A Markdown investment report with a three-portfolio comparison table, "
@@ -204,6 +263,7 @@ def run_backoffice_pipeline(
 
     # Agent 4's final Markdown report (last task output)
     report_markdown = str(crew_output)
+    print(f"\n[DIAGNOSTIC-5] Final report (first 500 chars):\n{report_markdown[:500]}\n[DIAGNOSTIC-5 END]")
 
     # Agent 3's raw task output — contains the stable f-string tool text used by
     # the V1 regex parser.  Falls back to empty string if the attribute is absent.
