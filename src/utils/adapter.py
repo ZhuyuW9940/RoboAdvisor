@@ -74,12 +74,6 @@ def adapt_pipeline_output(pipeline_result: dict) -> dict:
                 labels[1]:  f"{portfolios[1]['stats']['sharpe']:.2f}",
                 labels[2]:  f"{portfolios[2]['stats']['sharpe']:.2f}",
             },
-            {
-                "Metric":   "Goal Achievement Prob.",
-                labels[0]:  f"{portfolios[0]['goal_probability']:.1%}",
-                labels[1]:  f"{portfolios[1]['goal_probability']:.1%}",
-                labels[2]:  f"{portfolios[2]['goal_probability']:.1%}",
-            },
         ]
 
         # ── holdings_rows: recommended portfolio (index 1) ───────────────

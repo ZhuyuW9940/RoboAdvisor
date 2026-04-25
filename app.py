@@ -274,6 +274,14 @@ def _build_holdings_blurb(rec_portfolio: dict, holdings_rows: list[dict]) -> str
         return ""
 
 
+def _short_portfolio_name(label: str) -> str:
+    lo = label.lower()
+    if "preserv" in lo or "conserv" in lo: return "Conservative"
+    if "recommend" in lo:                   return "Recommended"
+    if "aggress" in lo or "growth" in lo:   return "Aggressive"
+    return label
+
+
 def _portfolio_color(label: str, idx: int) -> str:
     """Map a portfolio label to its brand colour (PRD §3.2.2)."""
     lo = label.lower()
@@ -281,6 +289,7 @@ def _portfolio_color(label: str, idx: int) -> str:
     if "recommend" in lo:                    return "#81B29A"
     if "aggress" in lo or "growth" in lo:    return "#E07A5F"
     return ("#3D5A80", "#81B29A", "#E07A5F")[idx % 3]
+
 
 
 def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric") -> str:
@@ -337,7 +346,7 @@ def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric"
                 f'<div style="display:flex;align-items:center;margin-bottom:5px;">'
                 f'<div style="width:160px;font-size:0.8em;color:#5d6d7e;'
                 f'text-align:right;padding-right:10px;flex-shrink:0;'
-                f'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{name}</div>'
+                f'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{_short_portfolio_name(name)}</div>'
                 f'<div style="flex:1;background:#eef2f7;border-radius:3px;height:20px;overflow:hidden;">'
                 f'<div style="width:{pct:.1f}%;height:100%;background:{color};border-radius:3px;"></div>'
                 f'</div>'
@@ -571,7 +580,7 @@ def _build_css_terminal_wealth_chart(
                 f'<div style="display:flex;align-items:center;margin-bottom:5px;">'
                 f'<div style="width:160px;font-size:0.8em;color:#5d6d7e;text-align:right;'
                 f'padding-right:10px;flex-shrink:0;white-space:nowrap;overflow:hidden;'
-                f'text-overflow:ellipsis;">{name}</div>'
+                f'text-overflow:ellipsis;">{_short_portfolio_name(name)}</div>'
                 f'<div style="flex:1;background:#eef2f7;border-radius:3px;height:20px;'
                 f'overflow:hidden;position:relative;">'
                 f'<div style="width:{bar_pct:.1f}%;height:100%;background:{color};'
@@ -1118,7 +1127,7 @@ _MOCK_TOOL_OUTPUT = """\
 === Efficient Frontier — Three Portfolio Options ===
 Client Parameters: $100,000 initial | $1,000/month | 20-year horizon | $1,500,000 goal
 
-── Capital Preservation (λ=8.0, cap=15%) ──
+── Capital Preservation, Lower Volatility (λ=8.0, cap=15%) ──
   Top Holdings:
   JNJ: 15.0% | PG: 14.2% | KO: 13.8% | VZ: 12.5% | MRK: 11.1% | PEP: 10.8%
   Performance (annualized):
@@ -1150,7 +1159,7 @@ Client Parameters: $100,000 initial | $1,000/month | 20-year horizon | $1,500,00
     Monthly -$200   : 55.9%
     Monthly +$200   : 75.6%
 
-── High Growth (λ=1.2, cap=35%) ──
+── Growth Focus, Higher Volatility (λ=1.2, cap=35%) ──
   Top Holdings:
   NVDA: 34.8% | TSLA: 28.6% | META: 20.4% | AMZN: 16.2%
   Performance (annualized):

@@ -53,7 +53,7 @@ def run_optimization(
 
     configs = [
         {
-            "label":         conservative_label,
+            "label":         "Capital Preservation, Lower Volatility",
             "risk_aversion": conservative_risk_aversion,
             "cap":           conservative_equity_max_weight,
         },
@@ -63,7 +63,7 @@ def run_optimization(
             "cap":           equity_max_weight,
         },
         {
-            "label":         aggressive_label,
+            "label":         "Growth Focus, Higher Volatility",
             "risk_aversion": aggressive_risk_aversion,
             "cap":           aggressive_equity_max_weight,
         },
