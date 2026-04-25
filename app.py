@@ -60,10 +60,10 @@ def _render_slot_progress(slot_status: dict) -> str:
     pct = int(collected / len(SLOT_KEYS) * 100)
     header = (
         f'<div style="margin-bottom:10px;">'
-        f'<div style="font-weight:600; color:#1a5276; margin-bottom:6px;">'
+        f'<div style="font-weight:600; color:#4A6B8A; margin-bottom:6px;">'
         f'Profile Progress: {collected}/{len(SLOT_KEYS)}</div>'
         f'<div style="background:#dce4ea; border-radius:6px; height:8px;">'
-        f'<div style="background:#1a5276; width:{pct}%; height:8px; '
+        f'<div style="background:#4A6B8A; width:{pct}%; height:8px; '
         f'border-radius:6px; transition:width 0.3s;"></div>'
         f'</div></div>'
     )
@@ -131,8 +131,8 @@ def _build_profile_card(
     return (
         '<div style="background:#f8f9fa; border:1px solid #dee2e6; '
         'border-radius:10px; padding:16px; margin-bottom:20px;">'
-        '<div style="font-size:1.05em; font-weight:700; color:#1a5276; '
-        'margin-bottom:12px; border-bottom:2px solid #1a5276; padding-bottom:6px;">'
+        '<div style="font-size:1.05em; font-weight:700; color:#4A6B8A; '
+        'margin-bottom:12px; border-bottom:2px solid #4A6B8A; padding-bottom:6px;">'
         "📋 Your Investment Profile"
         "</div>"
         f'<table style="border-collapse:collapse; width:100%;">{row_html}</table>'
@@ -225,12 +225,12 @@ def _md_to_html(text: str) -> str:
         if s.startswith("### "):
             body = s[4:].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             parts.append(
-                f'<h4 style="color:#1a5276;margin:14px 0 4px 0;font-size:0.95em;">{body}</h4>'
+                f'<h4 style="color:#4A6B8A;margin:14px 0 4px 0;font-size:0.95em;">{body}</h4>'
             )
         elif s.startswith("## "):
             body = s[3:].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             parts.append(
-                f'<h3 style="color:#1a5276;margin:20px 0 6px 0;font-size:1em;'
+                f'<h3 style="color:#4A6B8A;margin:20px 0 6px 0;font-size:1em;'
                 f'border-bottom:1px solid #d5e8f0;padding-bottom:4px;">{body}</h3>'
             )
         elif s == "":
@@ -348,8 +348,8 @@ def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric"
 
         groups_html += (
             f'<div style="margin-bottom:18px;">'
-            f'<div style="font-size:0.87em;font-weight:600;color:#1a5276;'
-            f'margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid #eaf2f8;">'
+            f'<div style="font-size:0.87em;font-weight:600;color:#4A6B8A;'
+            f'margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid #E8EDF2;">'
             f'{metric}</div>'
             f'{bars_html}'
             f'</div>'
@@ -358,7 +358,7 @@ def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric"
     return (
         f'<div style="background:#fafbfc;border:1px solid #e9ecef;'
         f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
-        f'<div style="font-size:0.95em;font-weight:700;color:#1a5276;margin-bottom:12px;">'
+        f'<div style="font-size:0.95em;font-weight:700;color:#4A6B8A;margin-bottom:12px;">'
         f'{title}</div>'
         f'{legend_html}'
         f'{groups_html}'
@@ -376,8 +376,8 @@ def _build_css_pie_chart(holdings_rows: list[dict], title: str) -> str:
         return ""
 
     PALETTE = [
-        "#4A90D9", "#2ECC71", "#E74C3C", "#F39C12", "#9B59B6",
-        "#1ABC9C", "#E67E22", "#3498DB", "#E91E63", "#00BCD4",
+        "#7B9DB8", "#8CB4A0", "#C98B7A", "#C5B08A", "#A096BB",
+        "#7AABA8", "#C4A87C", "#8FA8C0", "#BA8A96", "#91A887",
     ]
 
     parsed: list[tuple[str, float]] = []
@@ -499,7 +499,7 @@ def _build_css_pie_chart(holdings_rows: list[dict], title: str) -> str:
     return (
         f'<div style="background:#fafbfc;border:1px solid #e9ecef;'
         f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
-        f'<div style="font-size:0.95em;font-weight:700;color:#1a5276;margin-bottom:12px;">'
+        f'<div style="font-size:0.95em;font-weight:700;color:#4A6B8A;margin-bottom:12px;">'
         f'{title}</div>'
         f'{svg}'
         f'{legend_html}'
@@ -543,8 +543,8 @@ def _build_css_terminal_wealth_chart(
 
     # Goal annotation row
     goal_note = (
-        f'<div style="font-size:0.8em;color:#E67E22;margin-bottom:10px;">'
-        f'<span style="display:inline-block;width:14px;height:2px;background:#E67E22;'
+        f'<div style="font-size:0.8em;color:#C9956C;margin-bottom:10px;">'
+        f'<span style="display:inline-block;width:14px;height:2px;background:#C9956C;'
         f'vertical-align:middle;margin-right:4px;"></span>'
         f'Orange marker = Goal: ${goal_amount:,.0f}</div>'
     ) if goal_amount > 0 else ""
@@ -565,7 +565,7 @@ def _build_css_terminal_wealth_chart(
             bar_pct = (val / max_val) * 86
             goal_marker = (
                 f'<div style="position:absolute;left:{goal_pct:.1f}%;top:0;'
-                f'height:100%;width:2px;background:#E67E22;opacity:0.85;"></div>'
+                f'height:100%;width:2px;background:#C9956C;opacity:0.85;"></div>'
             ) if goal_pct > 0 else ""
             bars_html += (
                 f'<div style="display:flex;align-items:center;margin-bottom:5px;">'
@@ -585,8 +585,8 @@ def _build_css_terminal_wealth_chart(
 
         groups_html += (
             f'<div style="margin-bottom:18px;">'
-            f'<div style="font-size:0.87em;font-weight:600;color:#1a5276;'
-            f'margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid #eaf2f8;">'
+            f'<div style="font-size:0.87em;font-weight:600;color:#4A6B8A;'
+            f'margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid #E8EDF2;">'
             f'{pname}</div>'
             f'{bars_html}'
             f'</div>'
@@ -595,7 +595,7 @@ def _build_css_terminal_wealth_chart(
     return (
         f'<div style="background:#fafbfc;border:1px solid #e9ecef;'
         f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
-        f'<div style="font-size:0.95em;font-weight:700;color:#1a5276;margin-bottom:8px;">'
+        f'<div style="font-size:0.95em;font-weight:700;color:#4A6B8A;margin-bottom:8px;">'
         f'{title}</div>'
         f'{goal_note}'
         f'{legend_html}'
@@ -762,7 +762,7 @@ def _render_plan_html(
         f'{tw_chart}'
         f'{tw_table}'
         f'{tw_interp}'
-        f'<h4 style="color:#1a5276;margin:20px 0 10px 0;font-size:0.95em;">Stress-Test Scenarios</h4>'
+        f'<h4 style="color:#4A6B8A;margin:20px 0 10px 0;font-size:0.95em;">Stress-Test Scenarios</h4>'
         f'{scenario_chart}'
         f'{scenario_table}'
     )
@@ -814,8 +814,8 @@ def _render_plan_html(
     user-select: none;
   }}
   #ra-plan-root .ra-tab-btn:hover {{
-    color: #1a5276;
-    background: #eaf2f8;
+    color: #4A6B8A;
+    background: #E8EDF2;
   }}
 
   /* Active label: highlight when its radio is checked */
@@ -824,9 +824,9 @@ def _render_plan_html(
   #ra-t3:checked ~ .ra-tab-bar label[for="ra-t3"],
   #ra-t4:checked ~ .ra-tab-bar label[for="ra-t4"],
   #ra-t5:checked ~ .ra-tab-bar label[for="ra-t5"] {{
-    color: #1a5276;
+    color: #4A6B8A;
     font-weight: 600;
-    border-bottom: 3px solid #1a5276;
+    border-bottom: 3px solid #4A6B8A;
     background: #ffffff;
   }}
 
@@ -839,8 +839,8 @@ def _render_plan_html(
   #ra-plan-root .ra-section-title {{
     font-size: 1.05em;
     font-weight: 700;
-    color: #1a5276;
-    border-bottom: 2px solid #1a5276;
+    color: #4A6B8A;
+    border-bottom: 2px solid #4A6B8A;
     padding-bottom: 6px;
     margin: 0 0 16px 0;
   }}
@@ -855,8 +855,8 @@ def _render_plan_html(
   #ra-plan-root .ra-table th {{
     padding: 9px 12px;
     border: 1px solid #dee2e6;
-    background: #eaf2f8;
-    color: #1a5276;
+    background: #E8EDF2;
+    color: #4A6B8A;
     font-weight: 600;
     text-align: left;
     white-space: nowrap;
@@ -1224,9 +1224,24 @@ def handle_mock_generate(_chat_inst, _pipeline_st, _profile_st):
 
 _CSS = """
 .gradio-container { max-width: 1100px !important; margin: 0 auto; }
+
+/* Top-level Gradio tabs — broad selectors to override Soft theme */
+.tab-nav button {
+    background: transparent !important;
+    color: #5d6d7e !important;
+}
+.tab-nav button.selected {
+    background: #E8EDF2 !important;
+    color: #4A6B8A !important;
+    border-bottom: 3px solid #4A6B8A !important;
+}
+.tab-nav button:hover:not(.selected) {
+    background: #E8EDF2 !important;
+    color: #4A6B8A !important;
+}
 """
 
-with gr.Blocks(title="RoboAdvisor — AI Wealth Management", css=_CSS) as demo:
+with gr.Blocks(title="RoboAdvisor — AI Wealth Management") as demo:
 
     # ── Per-session state ──────────────────────────────────────────────────
     chat_instance_state          = gr.State(RoboAdvisorChat)
@@ -1373,6 +1388,6 @@ if __name__ == "__main__":
         server_name="0.0.0.0",
         server_port=7860,
         show_error=True,
-        theme=gr.themes.Soft(primary_hue="blue"),
+        theme=gr.themes.Soft(primary_hue="slate"),
         css=_CSS,
     )
