@@ -6,7 +6,7 @@ Parser utilities for Agent 3 tool output text and Agent 4 Markdown report.
     === Efficient Frontier — Three Portfolio Options ===
     Client Parameters: ...
 
-    ── {label} (λ={risk_aversion}, cap={cap:.0%}) ──
+    ── {label} (cash={cash_weight:.0%}) ──
       Top Holdings:
       AAPL: 20.0% | MSFT: 15.3% | ...
       Performance (annualized):
@@ -21,6 +21,9 @@ Parser utilities for Agent 3 tool output text and Agent 4 Markdown report.
         Delay 5 years   : 78.4%
         Monthly -$200   : 45.2%
         Monthly +$200   : 71.8%
+
+NOTE: This parser is the V1 fallback (used by mock mode).
+      The real pipeline uses the V2 structured path in adapter.py.
 """
 from __future__ import annotations
 
@@ -29,10 +32,10 @@ import re
 
 def parse_tool_output_text(tool_text: str) -> list[dict]:
     """
-    Regex-parse Agent 3 tool output text.
+    Regex-parse Agent 3 tool output text (V1 fallback, used by mock mode).
 
     Returns a list of 3 dicts (one per portfolio), each containing:
-        label, risk_aversion, cap,
+        label, cash_weight,
         holdings          (list of {"ticker": str, "weight": float}),
         stats             ({"ret": float, "vol": float, "sharpe": float}),
         goal_probability  (float),
@@ -42,27 +45,24 @@ def parse_tool_output_text(tool_text: str) -> list[dict]:
 
     Returns [] if parsing fails or fewer than 3 portfolios are found.
     """
-    # Split by the ── label (λ=..., cap=...) ── header
-    # Each match yields 3 capturing groups: label, risk_aversion, cap
-    parts = re.split(r'──\s*(.+?)\s*\(λ=([^,]+),\s*cap=([^)]+)\)\s*──', tool_text)
-    # Layout: [preamble, label1, ra1, cap1, body1, label2, ra2, cap2, body2, ...]
-    # Each portfolio block occupies 4 slots: label, ra, cap, body
+    # Split by the ── label (cash=X%) ── header
+    # Each match yields 2 capturing groups: label, cash_weight
+    parts = re.split(r'──\s*(.+?)\s*\(cash=([^)]+)\)\s*──', tool_text)
+    # Layout: [preamble, label1, cash1, body1, label2, cash2, body2, ...]
+    # Each portfolio block occupies 3 slots: label, cash, body
 
     portfolios: list[dict] = []
 
-    for i in range(1, len(parts) - 2, 4):
+    for i in range(1, len(parts) - 1, 3):
         label_str = parts[i].strip()
-        ra_str    = parts[i + 1].strip()
-        cap_str   = parts[i + 2].strip()
-        body      = parts[i + 3] if i + 3 < len(parts) else ""
+        cash_str  = parts[i + 1].strip()
+        body      = parts[i + 2] if i + 2 < len(parts) else ""
 
         try:
-            risk_aversion = float(ra_str)
-            # cap is formatted as "15%" by quant_tools (:.0%)
-            if "%" in cap_str:
-                cap = float(cap_str.rstrip("%")) / 100
+            if "%" in cash_str:
+                cash_weight = float(cash_str.rstrip("%")) / 100
             else:
-                cap = float(cap_str)
+                cash_weight = float(cash_str)
         except ValueError:
             continue
 
@@ -117,8 +117,7 @@ def parse_tool_output_text(tool_text: str) -> list[dict]:
 
         portfolios.append({
             "label":                       label_str,
-            "risk_aversion":               risk_aversion,
-            "cap":                         cap,
+            "cash_weight":                 cash_weight,
             "holdings":                    holdings,
             "stats":                       stats,
             "goal_probability":            goal_probability,

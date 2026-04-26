@@ -1,10 +1,10 @@
 """
 Adapter layer: translates pipeline output → frontend display structures.
 
-V1 (current): regex-parses tool_output_text from Agent 3 and report_markdown from Agent 4.
-              Falls back to report_markdown as a single block if parsing fails.
-V2 (future):  direct use of quant_engine.compute_frontier_portfolios() data
-              (added as "quant_data" key in pipeline_result).
+V1 (fallback): regex-parses tool_output_text from Agent 3 and report_markdown from Agent 4.
+               Used for mock mode and any path that doesn't provide quant_data.
+V2 (preferred): direct use of quant_data (compute_frontier_portfolios output) passed as
+                "quant_data" key in pipeline_result — no regex, no format coupling.
 
 Frontend components depend ONLY on adapt_pipeline_output()'s return schema.
 Switching V1 → V2 stays entirely inside this module.
@@ -14,15 +14,40 @@ from __future__ import annotations
 from src.utils.report_parser import parse_tool_output_text, parse_report_sections
 
 
+def _portfolios_from_quant_data(quant_data: list[dict]) -> list[dict]:
+    """
+    Convert compute_frontier_portfolios() output to the adapter's internal schema.
+    Preferred over regex parsing — no text-format coupling.
+    """
+    out = []
+    for r in quant_data:
+        w = r["weights"]  # pd.Series
+        holdings = [
+            {"ticker": t, "weight": float(wt)}
+            for t, wt in w[w > 0.01].head(10).items()
+        ]
+        out.append({
+            "label":                       r["label"],
+            "cash_weight":                 r["cash_weight"],
+            "holdings":                    holdings,
+            "stats":                       r["stats"],
+            "goal_probability":            r["goal_probability"],
+            "terminal_wealth_percentiles": r["terminal_wealth_percentiles"],
+            "scenario_probabilities":      r["scenario_probabilities"],
+        })
+    return out if len(out) == 3 else []
+
+
 def adapt_pipeline_output(pipeline_result: dict) -> dict:
     """
     Translate run_backoffice_pipeline() output into frontend-ready structures.
 
     Args:
         pipeline_result: dict with keys:
-            - report_markdown:  str   (Agent 4 full Markdown report)
-            - tool_output_text: str   (Agent 3 raw task output, stable f-string format)
-            - client_profile:   dict  (ClientProfile.model_dump())
+            - report_markdown:  str        (Agent 4 full Markdown report)
+            - tool_output_text: str        (Agent 3 raw task output)
+            - client_profile:   dict       (ClientProfile.model_dump())
+            - quant_data:       list[dict] (V2: compute_frontier_portfolios output, optional)
 
     Returns:
         dict with keys:
@@ -38,11 +63,16 @@ def adapt_pipeline_output(pipeline_result: dict) -> dict:
     """
     report_markdown  = pipeline_result.get("report_markdown",  "")
     tool_output_text = pipeline_result.get("tool_output_text", "")
+    quant_data       = pipeline_result.get("quant_data",       [])
 
-    # ── Parse structured data from Agent 3 tool output ────────────────────────
+    # ── V2 path (preferred): structured data directly from quant_engine ──────
+    # ── V1 fallback: regex parse the formatted text (used by mock mode) ──────
     portfolios: list[dict] = []
     try:
-        portfolios = parse_tool_output_text(tool_output_text)
+        if quant_data:
+            portfolios = _portfolios_from_quant_data(quant_data)
+        else:
+            portfolios = parse_tool_output_text(tool_output_text)
     except Exception:
         portfolios = []
 

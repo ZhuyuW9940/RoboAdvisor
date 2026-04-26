@@ -14,6 +14,7 @@ from src.agents.client_profiler import RoboAdvisorChat
 from src.agents.portfolio_builder import portfolio_builder
 from src.agents.simulator import quantitative_simulator
 from src.agents.communicator import wealth_communicator
+import src.tools.quant_tools as _quant_tools   # V2: structured data pass-through
 
 # ==========================================
 # 数据契约
@@ -37,18 +38,10 @@ class ClientProfile(BaseModel):
 
 
 class QuantConstraints(BaseModel):
-    """Agent 2 输出给 Agent 3 的三套投资组合约束参数（对应 efficient frontier 上的三个点）"""
-    # ── Recommended (target) portfolio ──
-    risk_aversion:                  float = Field(description="Risk aversion lambda for the recommended portfolio")
-    equity_max_weight:              float = Field(description="Per-asset weight cap for the recommended portfolio")
-    # ── Conservative portfolio ──
-    conservative_risk_aversion:     float = Field(description="Risk aversion lambda for the conservative portfolio")
-    conservative_equity_max_weight: float = Field(description="Per-asset weight cap for the conservative portfolio")
-    conservative_label:             str   = Field(description="Short descriptive label for the conservative option")
-    # ── Aggressive portfolio ──
-    aggressive_risk_aversion:       float = Field(description="Risk aversion lambda for the aggressive portfolio")
-    aggressive_equity_max_weight:   float = Field(description="Per-asset weight cap for the aggressive portfolio")
-    aggressive_label:               str   = Field(description="Short descriptive label for the aggressive option")
+    """Agent 2 输出给 Agent 3 的三套 CAL 现金权重（共享同一切点组合，仅现金比例不同）"""
+    conservative_cash_weight: float = Field(ge=0.0, le=0.80, description="Cash fraction for the conservative option")
+    recommended_cash_weight:  float = Field(ge=0.0, le=0.50, description="Cash fraction for the recommended option")
+    aggressive_cash_weight:   float = Field(ge=0.0, le=0.20, description="Cash fraction for the aggressive option")
 
 
 # ==========================================
@@ -159,21 +152,23 @@ def run_backoffice_pipeline(
             "client_profile":   dict,  # ClientProfile.model_dump()
         }
     """
-    # Task 2: CIO (Agent 2) — design three efficient-frontier configurations
+    # Task 2: CIO (Agent 2) — design three CAL cash-weight options
     task2_strategizing = Task(
         description=(
             f"Read the following client profile compiled by the front-office advisor:\n\n"
             f"{client_profile_summary}\n\n"
-            f"Design THREE portfolio configurations for this client — conservative, recommended, "
-            f"and aggressive — each with its own risk_aversion (lambda) and equity_max_weight, "
-            f"plus a short label for the conservative and aggressive options. "
-            f"The three lambdas must be meaningfully spaced so the client can see a clear "
-            f"risk-return trade-off when all three are presented side by side."
+            f"All three portfolio options share the SAME underlying risky portfolio "
+            f"(max-Sharpe tangency portfolio). Your job is to choose how much cash "
+            f"(earning risk-free 4%) to blend into each option:\n"
+            f"  - Conservative: high cash weight (floor against losses)\n"
+            f"  - Recommended:  moderate cash weight (your primary recommendation)\n"
+            f"  - Aggressive:   low or zero cash weight (maximum growth exposure)\n"
+            f"conservative_cash_weight must be strictly greater than recommended_cash_weight, "
+            f"which must be strictly greater than aggressive_cash_weight."
         ),
         expected_output=(
-            "A JSON object with exactly eight keys: risk_aversion, equity_max_weight, "
-            "conservative_risk_aversion, conservative_equity_max_weight, conservative_label, "
-            "aggressive_risk_aversion, aggressive_equity_max_weight, aggressive_label. "
+            "A JSON object with exactly three keys: conservative_cash_weight, "
+            "recommended_cash_weight, aggressive_cash_weight. "
             "Output ONLY the raw JSON object — no markdown fences, no explanation."
         ),
         agent=portfolio_builder,
@@ -186,20 +181,20 @@ def run_backoffice_pipeline(
     print(f"  goal_amount          : {client_profile.goal_amount}")
     print(f"  defaults_applied     : {client_profile.defaults_applied}")
 
-    # Task 3: Quant Analyst (Agent 3) — run optimizer with CIO constraints + client params
+    # Task 3: Quant Analyst (Agent 3) — run CAL optimizer with CIO cash weights + client params
     task3_simulating = Task(
         description=(
-            f"Using ALL THREE portfolio configurations from the CIO's output "
-            f"(conservative, recommended, aggressive — each with its own risk_aversion, "
-            f"equity_max_weight, and label), call the Portfolio Optimizer tool ONCE.\n\n"
-            f"CRITICAL: You MUST pass the following four client parameters as explicit tool "
-            f"arguments with EXACTLY these values. The tool has no defaults for these — "
-            f"omitting them will cause an error:\n"
-            f"  - initial_wealth:       {client_profile.initial_wealth}\n"
-            f"  - monthly_contribution: {client_profile.monthly_contribution}\n"
-            f"  - horizon_years:        {client_profile.horizon_years}\n"
-            f"  - goal_amount:          {client_profile.goal_amount}\n\n"
-            f"The tool requires all eight CIO parameters plus these four client parameters. "
+            f"Using the THREE cash weights from the CIO's output, call the Portfolio "
+            f"Optimizer tool ONCE.\n\n"
+            f"CRITICAL: You MUST pass the following seven tool arguments with EXACTLY "
+            f"these values. The tool has no defaults — omitting any will cause an error:\n"
+            f"  - conservative_cash_weight: (from CIO output)\n"
+            f"  - recommended_cash_weight:  (from CIO output)\n"
+            f"  - aggressive_cash_weight:   (from CIO output)\n"
+            f"  - initial_wealth:           {client_profile.initial_wealth}\n"
+            f"  - monthly_contribution:     {client_profile.monthly_contribution}\n"
+            f"  - horizon_years:            {client_profile.horizon_years}\n"
+            f"  - goal_amount:              {client_profile.goal_amount}\n\n"
             f"Do not modify any of the injected client values."
         ),
         expected_output=(
@@ -279,6 +274,7 @@ def run_backoffice_pipeline(
         "report_markdown":  report_markdown,
         "tool_output_text": tool_output_text,
         "client_profile":   client_profile.model_dump(),
+        "quant_data":       _quant_tools._last_result or [],   # V2 structured path
     }
 
 

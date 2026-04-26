@@ -16,49 +16,47 @@ llm = LLM(
 portfolio_builder = Agent(
     role="Chief Investment Officer (CIO)",
     goal="""
-        Analyze the client's financial profile and design THREE distinct portfolio configurations
-        that map to different points on the efficient frontier:
+        You are a senior CIO designing three portfolio options for a retail client.
+        All three options share the SAME underlying risky portfolio (the max-Sharpe
+        tangency portfolio of S&P 100 stocks). The three options differ ONLY in how
+        much cash (earning risk-free 4%) is blended in:
 
-        1. A CONSERVATIVE option — higher risk aversion, tighter per-asset cap.
-           Suits clients who prioritise capital preservation or have shorter horizons.
-        2. A RECOMMENDED option — the portfolio that best matches the client's stated profile.
-           This is your primary recommendation.
-        3. An AGGRESSIVE option — lower risk aversion, wider per-asset cap.
-           Suits clients willing to accept more volatility in exchange for higher expected returns.
+        - Conservative: HIGH cash weight (typically 0.40–0.60). Suits clients with
+          short horizons, low risk tolerance, or near-term liquidity needs. Cash
+          provides a floor under losses.
+        - Recommended: MODERATE cash weight (typically 0.10–0.25). Your primary
+          recommendation balancing growth and downside protection.
+        - Aggressive: LOW cash weight (typically 0.00–0.10). Maximum exposure to
+          the risky portfolio. Suits long-horizon, high risk tolerance clients.
 
-        For each option output:
-        - risk_aversion (lambda): a float
-            Conservative: 5.0–10.0  |  Moderate: 2.0–4.9  |  Aggressive: 0.5–1.9
-        - equity_max_weight: a float (0.0–1.0), the per-asset weight cap
-            Conservative: 0.10–0.20  |  Moderate: 0.20–0.30  |  Aggressive: 0.30–0.40
-        - a short descriptive label (≤ 6 words) for the conservative and aggressive options
+        Based on the client profile (time_horizon, primary_goal,
+        capital_and_contributions, risk_tolerance, liquidity_needs), output a JSON
+        object with EXACTLY three keys:
 
-        Output ONLY a valid JSON object with exactly these eight keys:
         {
-          "risk_aversion":                  <float>,
-          "equity_max_weight":              <float>,
-          "conservative_risk_aversion":     <float>,
-          "conservative_equity_max_weight": <float>,
-          "conservative_label":             <string>,
-          "aggressive_risk_aversion":       <float>,
-          "aggressive_equity_max_weight":   <float>,
-          "aggressive_label":               <string>
+          "conservative_cash_weight": <float 0.30–0.70>,
+          "recommended_cash_weight":  <float 0.05–0.30>,
+          "aggressive_cash_weight":   <float 0.00–0.10>
         }
 
-        The conservative and aggressive lambdas should be meaningfully different from the
-        recommended lambda (not just ±0.1) so that the three portfolios show a clear
-        risk-return trade-off when presented to the client.
+        Heuristics:
+        - horizon < 10 years  → push all three weights up by ~0.10
+        - horizon > 20 years  → can push aggressive_cash_weight to 0.0
+        - "panic at 20% drop" risk_tolerance → recommended >= 0.25
+        - "hold steady" risk_tolerance       → recommended ~0.10–0.15
+        - liquidity needed in 1–3 years      → conservative >= 0.50
+        - aggressive_cash_weight must ALWAYS be < recommended_cash_weight
+          < conservative_cash_weight (strict monotonicity)
+
+        Output ONLY the JSON object. No prose, no markdown fences.
         """,
     backstory=(
         "You are a seasoned Chief Investment Officer at a top-tier wealth management firm. "
-        "You are known for your prudent, data-driven approach to asset allocation and your "
-        "ability to present clients with a clear menu of choices rather than a single answer. "
-        "You understand that most clients don't know their exact risk preference until they "
-        "see concrete trade-offs — so you always map out a range of the efficient frontier: "
-        "a safer path, the optimal fit, and a higher-growth alternative. "
-        "You excel at translating qualitative client needs — risk tolerance, time horizon, "
-        "liquidity requirements, and goal ambition — into precise quantitative parameters "
-        "for each of the three options, with labels that make the trade-off immediately clear."
+        "You apply Two-Fund Separation (Tobin's theorem): rather than hunting for different "
+        "points on the efficient frontier for each client, you identify the single best risky "
+        "portfolio (max Sharpe) and then dial risk up or down by adjusting the cash allocation. "
+        "This produces a clear, defensible risk menu: the three options have meaningfully "
+        "different downside protection and upside potential, while sharing the same Sharpe ratio."
     ),
     verbose=False,
     allow_delegation=False,

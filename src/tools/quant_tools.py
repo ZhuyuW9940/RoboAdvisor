@@ -5,20 +5,17 @@ from src.tools.quant_engine import build_returns_matrix, compute_frontier_portfo
 # 数据文件路径（相对于项目根目录）
 _DATA_PATH = os.path.join(os.path.dirname(__file__), "../../data/sp100_daily.csv")
 
+# Structured output from the last run_optimization call.
+# Populated by the tool; consumed by adapt_pipeline_output (V2 path).
+_last_result: list[dict] | None = None
+
 
 @tool("Portfolio Optimizer")
 def run_optimization(
-    # ── Target (recommended) portfolio — from CIO QuantConstraints ──
-    risk_aversion: float,
-    equity_max_weight: float,
-    # ── Conservative portfolio — from CIO QuantConstraints ──
-    conservative_risk_aversion: float,
-    conservative_equity_max_weight: float,
-    conservative_label: str,
-    # ── Aggressive portfolio — from CIO QuantConstraints ──
-    aggressive_risk_aversion: float,
-    aggressive_equity_max_weight: float,
-    aggressive_label: str,
+    # ── CAL cash weights — from CIO QuantConstraints ──
+    conservative_cash_weight: float,
+    recommended_cash_weight:  float,
+    aggressive_cash_weight:   float,
     # ── Client parameters — injected directly from validated ClientProfile ──
     # No defaults: if the agent omits these the tool will raise a TypeError,
     # surfacing the bug immediately instead of silently using wrong values.
@@ -28,44 +25,37 @@ def run_optimization(
     goal_amount: float,
 ) -> str:
     """
-    Run mean-variance portfolio optimization for three points on the efficient frontier
-    (conservative, recommended, aggressive) and return a formatted comparison report.
+    Run Capital Allocation Line (CAL) portfolio construction for three cash-weight mixes
+    of the max-Sharpe tangency portfolio, and return a formatted comparison report.
 
     Args:
-        risk_aversion:                    Lambda for the recommended portfolio (higher = more conservative).
-        equity_max_weight:                Per-asset weight cap for the recommended portfolio.
-        conservative_risk_aversion:       Lambda for the conservative portfolio.
-        conservative_equity_max_weight:   Per-asset weight cap for the conservative portfolio.
-        conservative_label:               Short descriptive label for the conservative option.
-        aggressive_risk_aversion:         Lambda for the aggressive portfolio.
-        aggressive_equity_max_weight:     Per-asset weight cap for the aggressive portfolio.
-        aggressive_label:                 Short descriptive label for the aggressive option.
-        initial_wealth:                   Client's initial investment in USD.
-        monthly_contribution:             Client's planned monthly contribution in USD.
-        horizon_years:                    Investment horizon in years.
-        goal_amount:                      Client's target wealth goal in USD.
+        conservative_cash_weight:  Fraction held in cash for the conservative option (e.g. 0.50).
+        recommended_cash_weight:   Fraction held in cash for the recommended option (e.g. 0.15).
+        aggressive_cash_weight:    Fraction held in cash for the aggressive option (e.g. 0.00).
+        initial_wealth:            Client's initial investment in USD.
+        monthly_contribution:      Client's planned monthly contribution in USD.
+        horizon_years:             Investment horizon in years.
+        goal_amount:               Client's target wealth goal in USD.
 
     Returns:
         A formatted text report comparing all three portfolios across holdings,
         performance statistics, and goal achievement probabilities.
     """
+    global _last_result
     returns = build_returns_matrix(_DATA_PATH)
 
     configs = [
         {
-            "label":         "Capital Preservation, Lower Volatility",
-            "risk_aversion": conservative_risk_aversion,
-            "cap":           conservative_equity_max_weight,
+            "label":        "Capital Preservation, Lower Volatility",
+            "cash_weight":  conservative_cash_weight,
         },
         {
-            "label":         "Recommended Portfolio",
-            "risk_aversion": risk_aversion,
-            "cap":           equity_max_weight,
+            "label":        "Recommended Portfolio",
+            "cash_weight":  recommended_cash_weight,
         },
         {
-            "label":         "Growth Focus, Higher Volatility",
-            "risk_aversion": aggressive_risk_aversion,
-            "cap":           aggressive_equity_max_weight,
+            "label":        "Growth Focus, Higher Volatility",
+            "cash_weight":  aggressive_cash_weight,
         },
     ]
 
@@ -77,6 +67,7 @@ def run_optimization(
         initial_wealth=initial_wealth,
         monthly_contribution=monthly_contribution,
     )
+    _last_result = results   # cache for V2 structured path in adapter
 
     # ── Format output ──────────────────────────────────────────────────────────
     lines = [
@@ -94,7 +85,7 @@ def run_optimization(
         holdings_str = "  " + " | ".join(f"{t}: {w:.1%}" for t, w in top.items())
 
         lines += [
-            f"── {r['label']} (λ={r['risk_aversion']}, cap={r['cap']:.0%}) ──",
+            f"── {r['label']} (cash={r['cash_weight']:.0%}) ──",
             f"  Top Holdings:",
             holdings_str,
             f"  Performance (annualized):",

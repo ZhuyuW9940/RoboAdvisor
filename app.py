@@ -1127,61 +1127,65 @@ _MOCK_TOOL_OUTPUT = """\
 === Efficient Frontier — Three Portfolio Options ===
 Client Parameters: $100,000 initial | $1,000/month | 20-year horizon | $1,500,000 goal
 
-── Capital Preservation, Lower Volatility (λ=8.0, cap=15%) ──
+── Capital Preservation, Lower Volatility (cash=50%) ──
   Top Holdings:
-  JNJ: 15.0% | PG: 14.2% | KO: 13.8% | VZ: 12.5% | MRK: 11.1% | PEP: 10.8%
+  AAPL: 20.0% | MSFT: 20.0% | AMZN: 19.8% | GOOGL: 18.9% | META: 11.2% | NVDA: 10.1%
   Performance (annualized):
-    Expected Return : 6.20%
-    Volatility      : 10.50%
-    Sharpe Ratio    : 0.40
+    Expected Return : 9.43%
+    Volatility      : 6.42%
+    Sharpe Ratio    : 0.84
   Goal Simulation ($1,500,000 over 20 yrs):
-    Base probability: 48.3%
-    Terminal wealth — P5: $420,000 | P50: $780,000 | P95: $1,450,000
+    Base probability: 38.5%
+    Terminal wealth — P5: $800,000 | P50: $1,300,000 | P95: $2,200,000
   Stress Scenarios:
-    Market drop 20% : 41.2%
-    Delay 5 years   : 67.8%
-    Monthly -$200   : 35.6%
-    Monthly +$200   : 58.4%
+    Market drop 20% : 31.8%
+    Delay 5 years   : 61.2%
+    Monthly -$200   : 28.4%
+    Monthly +$200   : 48.1%
 
-── Recommended Portfolio (λ=3.0, cap=25%) ──
+── Recommended Portfolio (cash=15%) ──
   Top Holdings:
-  AAPL: 24.8% | MSFT: 22.1% | AMZN: 18.5% | GOOGL: 15.3% | META: 9.7%
+  AAPL: 20.0% | MSFT: 20.0% | AMZN: 19.8% | GOOGL: 18.9% | META: 11.2% | NVDA: 10.1%
   Performance (annualized):
-    Expected Return : 9.40%
-    Volatility      : 16.80%
-    Sharpe Ratio    : 0.44
+    Expected Return : 13.22%
+    Volatility      : 10.91%
+    Sharpe Ratio    : 0.84
   Goal Simulation ($1,500,000 over 20 yrs):
-    Base probability: 68.7%
-    Terminal wealth — P5: $580,000 | P50: $1,250,000 | P95: $2,800,000
+    Base probability: 62.4%
+    Terminal wealth — P5: $620,000 | P50: $2,050,000 | P95: $6,800,000
   Stress Scenarios:
-    Market drop 20% : 61.4%
-    Delay 5 years   : 82.3%
-    Monthly -$200   : 55.9%
-    Monthly +$200   : 75.6%
+    Market drop 20% : 54.7%
+    Delay 5 years   : 79.6%
+    Monthly -$200   : 50.3%
+    Monthly +$200   : 72.1%
 
-── Growth Focus, Higher Volatility (λ=1.2, cap=35%) ──
+── Growth Focus, Higher Volatility (cash=0%) ──
   Top Holdings:
-  NVDA: 34.8% | TSLA: 28.6% | META: 20.4% | AMZN: 16.2%
+  AAPL: 20.0% | MSFT: 20.0% | AMZN: 19.8% | GOOGL: 18.9% | META: 11.2% | NVDA: 10.1%
   Performance (annualized):
-    Expected Return : 13.60%
-    Volatility      : 26.40%
-    Sharpe Ratio    : 0.44
+    Expected Return : 14.85%
+    Volatility      : 12.83%
+    Sharpe Ratio    : 0.84
   Goal Simulation ($1,500,000 over 20 yrs):
-    Base probability: 74.2%
-    Terminal wealth — P5: $320,000 | P50: $1,680,000 | P95: $6,500,000
+    Base probability: 68.9%
+    Terminal wealth — P5: $500,000 | P50: $2,600,000 | P95: $12,000,000
   Stress Scenarios:
-    Market drop 20% : 65.1%
-    Delay 5 years   : 84.7%
-    Monthly -$200   : 60.3%
-    Monthly +$200   : 80.1%
+    Market drop 20% : 59.6%
+    Delay 5 years   : 83.4%
+    Monthly -$200   : 55.8%
+    Monthly +$200   : 78.2%
 """
 
 _MOCK_REPORT = """\
 ## Trade-Off Narrative
-High Growth accepts 15.9% more volatility for +26% goal probability vs Conservative.
+All three options share the same max-Sharpe risky portfolio — they differ only in cash allocation.
+Conservative holds 50% cash, giving a higher downside floor (P5 $800k vs $500k for Aggressive)
+at the cost of lower upside (P50 $1.3M vs $2.6M). By moving from Conservative to Aggressive
+the client accepts 6.4% more volatility to raise goal probability from 39% to 69%.
 
 ## Personalised Recommendation
-The Recommended Portfolio best fits a 20-year moderate-risk investor.
+The Recommended Portfolio (15% cash) best fits a 20-year moderate-risk investor:
+meaningful growth exposure while the cash sleeve limits worst-case outcomes.
 """
 
 _MOCK_PROFILE_SUMMARY = (
