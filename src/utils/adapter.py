@@ -11,7 +11,7 @@ Switching V1 → V2 stays entirely inside this module.
 """
 from __future__ import annotations
 
-from src.utils.report_parser import parse_tool_output_text, parse_report_sections
+from src.utils.report_parser import parse_tool_output_text
 
 
 def _portfolios_from_quant_data(quant_data: list[dict]) -> list[dict]:
@@ -138,22 +138,8 @@ def adapt_pipeline_output(pipeline_result: dict) -> dict:
             for i, k in enumerate(_scenario_keys)
         ]
 
-    # ── Parse advisor recommendation from Agent 4 Markdown ───────────────────
-    advisor_recommendation = ""
-    try:
-        sections = parse_report_sections(report_markdown)
-        parts = []
-        if sections.get("tradeoff"):
-            parts.append(sections["tradeoff"])
-        if sections.get("recommendation"):
-            parts.append(sections["recommendation"])
-        advisor_recommendation = "\n\n".join(parts)
-    except Exception:
-        advisor_recommendation = ""
-
-    # If we got nothing from section parsing, fall back to the full report
-    if not advisor_recommendation:
-        advisor_recommendation = report_markdown
+    # ── Advisor recommendation: full Communicator output ────────────────────────
+    advisor_recommendation = report_markdown
 
     return {
         "fallback_markdown":      report_markdown,

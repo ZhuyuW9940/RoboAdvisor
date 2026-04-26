@@ -16,6 +16,9 @@ import threading
 import traceback
 
 import gradio as gr
+import mistune as _mistune
+
+_md_render = _mistune.create_markdown(plugins=["table", "strikethrough"])
 
 from src.agents.client_profiler import (
     RoboAdvisorChat,
@@ -214,32 +217,7 @@ def _build_terminal_wealth_table(tw_data: dict) -> str:
 
 
 def _md_to_html(text: str) -> str:
-    """
-    Minimal Markdown → HTML converter for advisor recommendation text.
-    Handles: ## / ### headings, **bold**, blank lines, plain lines.
-    """
-    import re
-    parts = []
-    for line in text.split("\n"):
-        s = line.strip()
-        if s.startswith("### "):
-            body = s[4:].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            parts.append(
-                f'<h4 style="color:#4A6B8A;margin:14px 0 4px 0;font-size:0.95em;">{body}</h4>'
-            )
-        elif s.startswith("## "):
-            body = s[3:].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            parts.append(
-                f'<h3 style="color:#4A6B8A;margin:20px 0 6px 0;font-size:1em;'
-                f'border-bottom:1px solid #d5e8f0;padding-bottom:4px;">{body}</h3>'
-            )
-        elif s == "":
-            parts.append('<div style="height:6px"></div>')
-        else:
-            escaped = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
-            parts.append(escaped + "<br>")
-    return "".join(parts)
+    return _md_render(text)
 
 
 def _build_holdings_blurb(rec_portfolio: dict, holdings_rows: list[dict]) -> str:
