@@ -98,12 +98,6 @@ def adapt_pipeline_output(pipeline_result: dict) -> dict:
                 labels[1]:  f"{portfolios[1]['stats']['vol']:.1%}",
                 labels[2]:  f"{portfolios[2]['stats']['vol']:.1%}",
             },
-            {
-                "Metric":   "Sharpe Ratio",
-                labels[0]:  f"{portfolios[0]['stats']['sharpe']:.2f}",
-                labels[1]:  f"{portfolios[1]['stats']['sharpe']:.2f}",
-                labels[2]:  f"{portfolios[2]['stats']['sharpe']:.2f}",
-            },
         ]
 
         # ── holdings_rows: recommended portfolio (index 1) ───────────────

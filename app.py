@@ -413,7 +413,7 @@ def _build_css_pie_chart(holdings_rows: list[dict], title: str) -> str:
     LINE_START_R     = R + 10
     LINE_END_R       = R + 38
     ELBOW_LEN        = 42
-    MIN_LABEL_PCT    = 3.0
+    MIN_LABEL_PCT    = 0.0
 
     half_pi = math.pi / 2
     slices_svg: list[str] = []
@@ -422,7 +422,7 @@ def _build_css_pie_chart(holdings_rows: list[dict], title: str) -> str:
 
     cumulative = 0.0
     for (ticker, weight), color in zip(items, colors):
-        pct         = weight / total * 100
+        pct         = weight
         start_angle = (cumulative / total) * 2 * math.pi - half_pi
         end_angle   = ((cumulative + weight) / total) * 2 * math.pi - half_pi
         mid_angle   = (start_angle + end_angle) / 2
@@ -488,30 +488,12 @@ def _build_css_pie_chart(holdings_rows: list[dict], title: str) -> str:
         f'</svg>'
     )
 
-    # ── Small-slice legend (only rendered when needed) ────────────────────
-    legend_html = ""
-    if small_legend:
-        items_html = "".join(
-            f'<span style="display:inline-flex;align-items:center;gap:5px;'
-            f'font-size:0.78em;color:#2c3e50;">'
-            f'<span style="display:inline-block;width:10px;height:10px;'
-            f'background:{color};border-radius:2px;flex-shrink:0;"></span>'
-            f'{ticker} ({pct:.1f}%)</span>'
-            for ticker, pct, color in small_legend
-        )
-        legend_html = (
-            f'<div style="display:flex;flex-wrap:wrap;gap:8px 14px;'
-            f'margin-top:10px;padding-top:10px;border-top:1px solid #eee;">'
-            f'{items_html}</div>'
-        )
-
     return (
         f'<div style="background:#fafbfc;border:1px solid #e9ecef;'
         f'border-radius:8px;padding:16px 20px;margin-bottom:24px;">'
         f'<div style="font-size:0.95em;font-weight:700;color:#4A6B8A;margin-bottom:12px;">'
         f'{title}</div>'
         f'{svg}'
-        f'{legend_html}'
         f'</div>'
     )
 
