@@ -3,6 +3,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 TRADING_DAYS = 252 # 设定一年中的交易日数量
+DAYS_PER_MONTH = 21  # 252 / 12
 
 # -----------------------------
 # 1) Data -> returns matrix
@@ -128,6 +129,7 @@ def optimize_portfolio(
 def mc_goal_prob_bootstrap(
     returns: pd.DataFrame,
     weights: np.ndarray,
+    mu_annual_adj: np.ndarray,
     W0: float = 50000,
     monthly: float = 800,
     years: int = 25,
@@ -136,8 +138,9 @@ def mc_goal_prob_bootstrap(
     seed: int = 0,
 ):
     """
-    Bootstrap daily portfolio returns to simulate annual wealth.
-    Each simulated year samples TRADING_DAYS daily returns with replacement.
+    Bootstrap daily portfolio returns to simulate monthly wealth.
+    Monthly stepping (21 trading days/month), contribution added end-of-month.
+    Daily return series is mean-adjusted so annualized drift matches mu_annual_adj @ weights.
     """
     rng = np.random.default_rng(seed)
 
@@ -146,11 +149,16 @@ def mc_goal_prob_bootstrap(
     if len(port_daily) == 0:
         return 0.0, np.full(sims, W0, dtype=float)
 
+    port_daily_actual_mean_annual = port_daily.mean() * TRADING_DAYS
+    target_annual_mean = float(mu_annual_adj @ weights)
+    daily_shift = (target_annual_mean - port_daily_actual_mean_annual) / TRADING_DAYS
+    port_daily_adj = port_daily + daily_shift
+
     W = np.full(sims, W0, dtype=float)
-    for _ in range(years):
-        idx = rng.integers(0, len(port_daily), size=(sims, TRADING_DAYS))
-        yearly = (1.0 + port_daily[idx]).prod(axis=1) - 1.0
-        W = (W + 12.0 * monthly) * (1.0 + yearly)
+    for _ in range(years * 12):
+        idx = rng.integers(0, len(port_daily_adj), size=(sims, DAYS_PER_MONTH))
+        monthly_ret = (1.0 + port_daily_adj[idx]).prod(axis=1) - 1.0
+        W = W * (1.0 + monthly_ret) + monthly
 
     prob = float((W >= goal).mean())
     return prob, W
@@ -162,6 +170,7 @@ def mc_goal_prob_bootstrap(
 def run_goal_and_scenarios(
     returns: pd.DataFrame,
     weights: pd.Series,
+    mu_annual_adj: np.ndarray,
     goal_amount: float = 1500000,
     horizon_years: int = 25,
     initial_wealth: float = 50000,
@@ -185,6 +194,7 @@ def run_goal_and_scenarios(
     prob, terminal_wealth = mc_goal_prob_bootstrap(
         returns,
         w,
+        mu_annual_adj,
         W0=initial_wealth,
         monthly=monthly_contribution,
         years=horizon_years,
@@ -199,6 +209,7 @@ def run_goal_and_scenarios(
     prob_delay, _ = mc_goal_prob_bootstrap(
         returns,
         w,
+        mu_annual_adj,
         W0=initial_wealth,
         monthly=monthly_contribution,
         years=horizon_years + 5,
@@ -211,6 +222,7 @@ def run_goal_and_scenarios(
     prob_down, _ = mc_goal_prob_bootstrap(
         returns,
         w,
+        mu_annual_adj,
         W0=initial_wealth,
         monthly=max(monthly_contribution - 200, 0),
         years=horizon_years,
@@ -222,6 +234,7 @@ def run_goal_and_scenarios(
     prob_up, _ = mc_goal_prob_bootstrap(
         returns,
         w,
+        mu_annual_adj,
         W0=initial_wealth,
         monthly=monthly_contribution + 200,
         years=horizon_years,
@@ -234,6 +247,7 @@ def run_goal_and_scenarios(
     prob_shock, _ = mc_goal_prob_bootstrap(
         returns,
         w,
+        mu_annual_adj,
         W0=initial_wealth * (1.0 + shock),
         monthly=monthly_contribution,
         years=horizon_years,
@@ -280,7 +294,7 @@ def compute_frontier_portfolios(
     """
     results = []
     for i, config in enumerate(portfolio_configs):
-        weights, stats, _ = optimize_portfolio(
+        weights, stats, moments = optimize_portfolio(
             returns,
             risk_aversion=config["risk_aversion"],
             cap=config["cap"],
@@ -288,6 +302,7 @@ def compute_frontier_portfolios(
         goal_sim = run_goal_and_scenarios(
             returns,
             weights,
+            moments["mu_annual_adj"].values,
             goal_amount=goal_amount,
             horizon_years=horizon_years,
             initial_wealth=initial_wealth,
@@ -312,7 +327,7 @@ def compute_frontier_portfolios(
 # -----------------------------
 if __name__ == "__main__":
     r = build_returns_matrix("data/sp100_daily.csv")
-    w, stats, _ = optimize_portfolio(r)
-    out = run_goal_and_scenarios(r, w)
+    w, stats, moments = optimize_portfolio(r)
+    out = run_goal_and_scenarios(r, w, moments["mu_annual_adj"].values)
     print(stats)
     print(out["goal_probability"])
