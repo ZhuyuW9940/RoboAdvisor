@@ -77,6 +77,7 @@ def parse_tool_output_text(tool_text: str) -> list[dict]:
         ret_m    = re.search(r'Expected Return\s*:\s*([\d.]+)%', body)
         vol_m    = re.search(r'Volatility\s*:\s*([\d.]+)%', body)
         sharpe_m = re.search(r'Sharpe Ratio\s*:\s*([\d.]+)', body)
+        draw_m   = re.search(r'Typical Bad-Year Drawdown\s*:\s*(-?[\d.]+)%', body)
 
         stats = {
             "ret":    float(ret_m.group(1))    / 100 if ret_m    else 0.0,
@@ -123,6 +124,7 @@ def parse_tool_output_text(tool_text: str) -> list[dict]:
             "goal_probability":            goal_probability,
             "terminal_wealth_percentiles": terminal_wealth_percentiles,
             "scenario_probabilities":      scenario_probabilities,
+            "worst_12m_drawdown":          float(draw_m.group(1)) / 100 if draw_m else 0.0,
         })
 
     return portfolios if len(portfolios) == 3 else []

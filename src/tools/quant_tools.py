@@ -92,6 +92,7 @@ def run_optimization(
             f"    Expected Return : {r['stats']['ret']:.2%}",
             f"    Volatility      : {r['stats']['vol']:.2%}",
             f"    Sharpe Ratio    : {r['stats']['sharpe']:.2f}",
+            f"    Typical Bad-Year Drawdown: {r['worst_12m_drawdown']:.1%}",
             f"  Goal Simulation (${goal_amount:,.0f} over {horizon_years} yrs):",
             f"    Base probability: {r['goal_probability']:.1%}",
             f"    Terminal wealth — P5: ${percs['p5']:,.0f} | P50: ${percs['p50']:,.0f} | P95: ${percs['p95']:,.0f}",

@@ -213,7 +213,7 @@ def mc_goal_prob_bootstrap(
     port_daily = returns.values @ weights
     port_daily = port_daily[~np.isnan(port_daily)]
     if len(port_daily) == 0:
-        return 0.0, np.full(sims, W0, dtype=float)
+        return 0.0, np.full(sims, W0, dtype=float), 0.0
 
     port_daily_actual_mean_annual = port_daily.mean() * TRADING_DAYS
     target_annual_mean = float(mu_annual_adj @ weights)
@@ -223,15 +223,27 @@ def mc_goal_prob_bootstrap(
     cash_monthly_ret = (1.0 + RF_ANNUAL) ** (1.0 / 12) - 1.0
     risky_weight = 1.0 - cash_weight
 
+    months = years * 12
+    W_history = np.empty((sims, months + 1), dtype=float)
+    W_history[:, 0] = W0
     W = np.full(sims, W0, dtype=float)
-    for _ in range(years * 12):
+    for t in range(months):
         idx = rng.integers(0, len(port_daily_adj), size=(sims, DAYS_PER_MONTH))
         risky_monthly_ret = (1.0 + port_daily_adj[idx]).prod(axis=1) - 1.0
         blended_ret = risky_weight * risky_monthly_ret + cash_weight * cash_monthly_ret
         W = W * (1.0 + blended_ret) + monthly
+        W_history[:, t + 1] = W
 
     prob = float((W >= goal).mean())
-    return prob, W
+
+    # P5 of ALL rolling 12-month windows — "typical bad year" (1-in-20 random year),
+    # NOT per-path minimum (which would be worst-year-in-25-years, far more extreme).
+    W_start_arr = W_history[:, :months - 11]   # cols 0 .. months-12
+    W_end_arr   = W_history[:, 12:]             # cols 12 .. months
+    rolling_ret = (W_end_arr - monthly * 12) / W_start_arr - 1.0
+    worst_12m_p5 = float(np.percentile(rolling_ret, 5))
+
+    return prob, W, worst_12m_p5
 
 
 # -----------------------------
@@ -262,7 +274,7 @@ def run_goal_and_scenarios(
     w = weights.values
 
     # Baseline
-    prob, terminal_wealth = mc_goal_prob_bootstrap(
+    prob, terminal_wealth, worst_12m_drawdown = mc_goal_prob_bootstrap(
         returns,
         w,
         mu_annual_adj,
@@ -278,7 +290,7 @@ def run_goal_and_scenarios(
     p5, p50, p95 = np.percentile(terminal_wealth, [5, 50, 95]).tolist()
 
     # Scenario: delay retirement by 5 years (save/invest 5 more years)
-    prob_delay, _ = mc_goal_prob_bootstrap(
+    prob_delay, _, _ = mc_goal_prob_bootstrap(
         returns,
         w,
         mu_annual_adj,
@@ -292,7 +304,7 @@ def run_goal_and_scenarios(
     )
 
     # Scenario: contribution down/up
-    prob_down, _ = mc_goal_prob_bootstrap(
+    prob_down, _, _ = mc_goal_prob_bootstrap(
         returns,
         w,
         mu_annual_adj,
@@ -305,7 +317,7 @@ def run_goal_and_scenarios(
         cash_weight=cash_weight,
     )
 
-    prob_up, _ = mc_goal_prob_bootstrap(
+    prob_up, _, _ = mc_goal_prob_bootstrap(
         returns,
         w,
         mu_annual_adj,
@@ -319,7 +331,7 @@ def run_goal_and_scenarios(
     )
 
     # Scenario: market drop (simple proxy: shock initial wealth)
-    prob_shock, _ = mc_goal_prob_bootstrap(
+    prob_shock, _, _ = mc_goal_prob_bootstrap(
         returns,
         w,
         mu_annual_adj,
@@ -333,9 +345,10 @@ def run_goal_and_scenarios(
     )
 
     return {
-        "goal_probability": prob,
-        "terminal_wealth": terminal_wealth,
+        "goal_probability":            prob,
+        "terminal_wealth":             terminal_wealth,
         "terminal_wealth_percentiles": {"p5": p5, "p50": p50, "p95": p95},
+        "worst_12m_drawdown":          worst_12m_drawdown,
         "scenario_probabilities": {
             "market_drop_20pct": prob_shock,
             "delay_5_years": prob_delay,
@@ -402,6 +415,7 @@ def compute_frontier_portfolios(
             "goal_probability":            goal_sim["goal_probability"],
             "terminal_wealth_percentiles": goal_sim["terminal_wealth_percentiles"],
             "scenario_probabilities":      goal_sim["scenario_probabilities"],
+            "worst_12m_drawdown":          goal_sim["worst_12m_drawdown"],
         })
     return results
 

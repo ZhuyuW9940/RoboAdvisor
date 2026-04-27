@@ -313,13 +313,16 @@ def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric"
             except ValueError:
                 num_vals[name] = 0.0
 
-        max_val = max(num_vals.values()) or 1.0
+        is_loss_metric = any(v < 0 for v in num_vals.values())
+        max_val        = max(abs(v) for v in num_vals.values()) or 1.0
+        metric_color   = "#c0392b" if is_loss_metric else "#4A6B8A"
 
         bars_html = ""
         for i, name in enumerate(portfolio_names):
-            color   = _portfolio_color(name, i)
-            pct     = (num_vals[name] / max_val) * 86   # cap at 86% so label fits
-            display = row.get(name, "")
+            color     = _portfolio_color(name, i)
+            pct       = (abs(num_vals[name]) / max_val) * 86   # cap at 86% so label fits
+            display   = row.get(name, "")
+            val_color = "#c0392b" if num_vals[name] < 0 else "#2c3e50"
             bars_html += (
                 f'<div style="display:flex;align-items:center;margin-bottom:5px;">'
                 f'<div style="width:160px;font-size:0.8em;color:#5d6d7e;'
@@ -328,14 +331,14 @@ def _build_css_bar_chart(rows: list[dict], title: str, group_key: str = "Metric"
                 f'<div style="flex:1;background:#eef2f7;border-radius:3px;height:20px;overflow:hidden;">'
                 f'<div style="width:{pct:.1f}%;height:100%;background:{color};border-radius:3px;"></div>'
                 f'</div>'
-                f'<div style="width:60px;font-size:0.82em;color:#2c3e50;'
+                f'<div style="width:60px;font-size:0.82em;color:{val_color};'
                 f'padding-left:8px;text-align:right;flex-shrink:0;font-weight:600;">{display}</div>'
                 f'</div>'
             )
 
         groups_html += (
             f'<div style="margin-bottom:18px;">'
-            f'<div style="font-size:0.87em;font-weight:600;color:#4A6B8A;'
+            f'<div style="font-size:0.87em;font-weight:600;color:{metric_color};'
             f'margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid #E8EDF2;">'
             f'{metric}</div>'
             f'{bars_html}'
@@ -1085,74 +1088,129 @@ def handle_retry(
 
 _MOCK_TOOL_OUTPUT = """\
 === Efficient Frontier — Three Portfolio Options ===
-Client Parameters: $100,000 initial | $1,000/month | 20-year horizon | $1,500,000 goal
+Client Parameters: $80,000 initial | $1,200/month | 25-year horizon | $1,500,000 goal
 
 ── Capital Preservation, Lower Volatility (cash=50%) ──
   Top Holdings:
-  AAPL: 20.0% | MSFT: 20.0% | AMZN: 19.8% | GOOGL: 18.9% | META: 11.2% | NVDA: 10.1%
+  RTX: 20.0% | WMT: 14.1% | META: 13.7% | MCD: 12.8% | WM: 12.3% | ABBV: 6.1% | PGR: 4.1% | COST: 3.4% | NEE: 2.9% | PM: 2.7%
   Performance (annualized):
-    Expected Return : 9.43%
-    Volatility      : 6.42%
-    Sharpe Ratio    : 0.84
-  Goal Simulation ($1,500,000 over 20 yrs):
-    Base probability: 38.5%
-    Terminal wealth — P5: $800,000 | P50: $1,300,000 | P95: $2,200,000
+    Expected Return : 9.30%
+    Volatility      : 6.21%
+    Sharpe Ratio    : 0.85
+    Typical Bad-Year Drawdown: -7.9%
+  Goal Simulation ($1,500,000 over 25 yrs):
+    Base probability: 80.3%
+    Terminal wealth — P5: $1,139,330 | P50: $2,144,405 | P95: $4,190,478
   Stress Scenarios:
-    Market drop 20% : 31.8%
-    Delay 5 years   : 61.2%
-    Monthly -$200   : 28.4%
-    Monthly +$200   : 48.1%
+    Market drop 20% : 75.1%
+    Delay 5 years   : 96.0%
+    Monthly -$200   : 67.0%
+    Monthly +$200   : 84.3%
 
 ── Recommended Portfolio (cash=15%) ──
   Top Holdings:
-  AAPL: 20.0% | MSFT: 20.0% | AMZN: 19.8% | GOOGL: 18.9% | META: 11.2% | NVDA: 10.1%
+  RTX: 20.0% | WMT: 14.1% | META: 13.7% | MCD: 12.8% | WM: 12.3% | ABBV: 6.1% | PGR: 4.1% | COST: 3.4% | NEE: 2.9% | PM: 2.7%
   Performance (annualized):
-    Expected Return : 13.22%
-    Volatility      : 10.91%
-    Sharpe Ratio    : 0.84
-  Goal Simulation ($1,500,000 over 20 yrs):
-    Base probability: 62.4%
-    Terminal wealth — P5: $620,000 | P50: $2,050,000 | P95: $6,800,000
+    Expected Return : 13.02%
+    Volatility      : 10.55%
+    Sharpe Ratio    : 0.85
+    Typical Bad-Year Drawdown: -16.1%
+  Goal Simulation ($1,500,000 over 25 yrs):
+    Base probability: 90.1%
+    Terminal wealth — P5: $1,187,956 | P50: $3,600,912 | P95: $11,810,134
   Stress Scenarios:
-    Market drop 20% : 54.7%
-    Delay 5 years   : 79.6%
-    Monthly -$200   : 50.3%
-    Monthly +$200   : 72.1%
+    Market drop 20% : 87.3%
+    Delay 5 years   : 96.9%
+    Monthly -$200   : 86.6%
+    Monthly +$200   : 92.5%
 
 ── Growth Focus, Higher Volatility (cash=0%) ──
   Top Holdings:
-  AAPL: 20.0% | MSFT: 20.0% | AMZN: 19.8% | GOOGL: 18.9% | META: 11.2% | NVDA: 10.1%
+  RTX: 20.0% | WMT: 14.1% | META: 13.7% | MCD: 12.8% | WM: 12.3% | ABBV: 6.1% | PGR: 4.1% | COST: 3.4% | NEE: 2.9% | PM: 2.7%
   Performance (annualized):
-    Expected Return : 14.85%
-    Volatility      : 12.83%
-    Sharpe Ratio    : 0.84
-  Goal Simulation ($1,500,000 over 20 yrs):
-    Base probability: 68.9%
-    Terminal wealth — P5: $500,000 | P50: $2,600,000 | P95: $12,000,000
+    Expected Return : 14.61%
+    Volatility      : 12.41%
+    Sharpe Ratio    : 0.85
+    Typical Bad-Year Drawdown: -19.3%
+  Goal Simulation ($1,500,000 over 25 yrs):
+    Base probability: 90.9%
+    Terminal wealth — P5: $1,206,920 | P50: $4,671,034 | P95: $21,040,780
   Stress Scenarios:
-    Market drop 20% : 59.6%
-    Delay 5 years   : 83.4%
-    Monthly -$200   : 55.8%
-    Monthly +$200   : 78.2%
+    Market drop 20% : 88.9%
+    Delay 5 years   : 96.4%
+    Monthly -$200   : 87.6%
+    Monthly +$200   : 94.6%
 """
 
 _MOCK_REPORT = """\
+## Portfolio Comparison
+
+All three options share the same underlying risky portfolio (max-Sharpe tangency). They differ only in how much cash (earning 4% risk-free) is blended in.
+
+| Metric | Conservative (50% cash) | Recommended (15% cash) | Aggressive (0% cash) |
+|--------|------------------------|------------------------|----------------------|
+| Expected Annual Return | 9.3% | 13.0% | 14.6% |
+| Annual Volatility | 6.2% | 10.6% | 12.4% |
+| Goal Probability (25 yrs) | 80.3% | 90.1% | 90.9% |
+| Typical Bad-Year Drawdown | **-7.9%** | **-16.1%** | **-19.3%** |
+| P5 Terminal Wealth | $1,139,330 | $1,187,956 | $1,206,920 |
+| P50 Terminal Wealth | $2,144,405 | $3,600,912 | $4,671,034 |
+| P95 Terminal Wealth | $4,190,478 | $11,810,134 | $21,040,780 |
+
+## Recommended Holdings
+
+The Recommended Portfolio allocates 85% to the risky sleeve and 15% to cash.
+
+| Ticker | Weight |
+|--------|--------|
+| RTX | 20.0% |
+| WMT | 14.1% |
+| META | 13.7% |
+| MCD | 12.8% |
+| WM | 12.3% |
+| ABBV | 6.1% |
+| PGR | 4.1% |
+| COST | 3.4% |
+| NEE | 2.9% |
+| PM | 2.7% |
+
 ## Trade-Off Narrative
-All three options share the same max-Sharpe risky portfolio — they differ only in cash allocation.
-Conservative holds 50% cash, giving a higher downside floor (P5 $800k vs $500k for Aggressive)
-at the cost of lower upside (P50 $1.3M vs $2.6M). By moving from Conservative to Aggressive
-the client accepts 6.4% more volatility to raise goal probability from 39% to 69%.
+
+Over 25 years, all three options very likely reach your $1,500,000 goal. Even in the worst 5% of market scenarios, you end up with $1.1–1.2M across all three options — the terminal wealth floor barely separates them. The choice between them is **not** about which option protects your wealth at year 25. It is about what you will experience along the way.
+
+**Conservative** moves slowly. In a typically bad year you will see your account drop about **8%**. The cash sleeve cushions volatility and keeps the journey calm. The cost: your median outcome at year 25 ($2.1M) is roughly half that of the Aggressive option ($4.7M). You give up significant upside for a smoother ride.
+
+**Aggressive** moves dramatically. In a typically bad year you may see drawdowns of **~19%**. The reward is roughly 5× more upside in good scenarios (P95: $21M vs $4.2M for Conservative). But this only works if you do not sell during the drops — a client who panics at a 19% drawdown and exits locks in the loss and never reaches the modelled outcome.
+
+**Recommended** sits between both extremes, with roughly **16% drawdowns** in bad years and a $3.6M median outcome at year 25.
+
+The upside spread is enormous (Aggressive P95 is 5× Conservative P95). The downside is similar across all three at 25 years. The honest question is: **which version of yourself are you investing for?** The version who can hold through a 20% drop, or the version who would need to act?
+
+## Stress Test Scenarios
+
+| Scenario | Conservative | Recommended | Aggressive |
+|----------|-------------|-------------|------------|
+| Market Drop 20% | 75.1% | 87.3% | 88.9% |
+| Delay Retirement 5 Years | 96.0% | 96.9% | 96.4% |
+| Monthly Contribution −$200 | 67.0% | 86.6% | 87.6% |
+| Monthly Contribution +$200 | 84.3% | 92.5% | 94.6% |
+
+At a 25-year horizon, goal probability differences across options are small in most scenarios. The exception is the contribution-reduction scenario, where Conservative's lower expected return makes it meaningfully more vulnerable.
 
 ## Personalised Recommendation
-The Recommended Portfolio (15% cash) best fits a 20-year moderate-risk investor:
-meaningful growth exposure while the cash sleeve limits worst-case outcomes.
+
+For a moderate-risk investor with a 25-year horizon, the **Recommended Portfolio** (15% cash) is the right anchor. All three options will very likely reach your $1,500,000 goal — goal probability is not the differentiator. What matters is whether you can emotionally sustain the journey.
+
+The Recommended Portfolio's typical bad-year drawdown of approximately **16%** is manageable for most investors. If you are confident you can hold through that level of volatility without selling — because you have done it before, or because you understand the math — this portfolio gives you meaningfully better long-run outcomes than Conservative, at a fraction of the behavioural risk of Aggressive.
+
+If you know from experience that even a 15–20% drawdown would cause you to act, choose Conservative. Its lower upside is the price of a smoother, more sustainable path.
 """
 
 _MOCK_PROFILE_SUMMARY = (
     "PROFILE_SUMMARY:\n"
-    "- time_horizon: 20 years\n"
+    "- time_horizon: 25 years\n"
     "- primary_goal: retirement\n"
-    "- capital_and_contributions: $100,000 initial, $1,000/month\n"
+    "- capital_and_contributions: $80,000 initial, $1,200/month\n"
     "- risk_tolerance: moderate\n"
     "- liquidity_needs: none\n"
 )
@@ -1170,8 +1228,8 @@ def handle_mock_generate(_chat_inst, _pipeline_st, _profile_st):
     time.sleep(1)
 
     mock_profile = ClientProfile(
-        initial_wealth=100_000, monthly_contribution=1_000,
-        horizon_years=20, goal_amount=1_500_000,
+        initial_wealth=80_000, monthly_contribution=1_200,
+        horizon_years=25, goal_amount=1_500_000,
     )
     adapted = adapt_pipeline_output({
         "report_markdown":  _MOCK_REPORT,

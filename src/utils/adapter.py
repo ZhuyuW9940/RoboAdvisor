@@ -34,6 +34,7 @@ def _portfolios_from_quant_data(quant_data: list[dict]) -> list[dict]:
             "goal_probability":            r["goal_probability"],
             "terminal_wealth_percentiles": r["terminal_wealth_percentiles"],
             "scenario_probabilities":      r["scenario_probabilities"],
+            "worst_12m_drawdown":          r.get("worst_12m_drawdown", 0.0),
         })
     return out if len(out) == 3 else []
 
@@ -84,7 +85,7 @@ def adapt_pipeline_output(pipeline_result: dict) -> dict:
     if portfolios:
         labels = [p["label"] for p in portfolios]
 
-        # ── comparison_rows: 4 metrics × 3 portfolios ────────────────────
+        # ── comparison_rows: metrics × 3 portfolios ──────────────────────
         comparison_rows = [
             {
                 "Metric":   "Expected Annual Return",
@@ -97,6 +98,12 @@ def adapt_pipeline_output(pipeline_result: dict) -> dict:
                 labels[0]:  f"{portfolios[0]['stats']['vol']:.1%}",
                 labels[1]:  f"{portfolios[1]['stats']['vol']:.1%}",
                 labels[2]:  f"{portfolios[2]['stats']['vol']:.1%}",
+            },
+            {
+                "Metric":   "Typical Bad-Year Drawdown",
+                labels[0]:  f"{portfolios[0].get('worst_12m_drawdown', 0.0):.1%}",
+                labels[1]:  f"{portfolios[1].get('worst_12m_drawdown', 0.0):.1%}",
+                labels[2]:  f"{portfolios[2].get('worst_12m_drawdown', 0.0):.1%}",
             },
         ]
 
